@@ -18,6 +18,9 @@ EUR-Lex : il n'a pas à être relu. Seuls comptent les deux écarts, les annexes
 2. **Les transferts vers les États-Unis (annexe IV).** Anthropic, OpenAI et SerpApi ne figurent pas au registre
    du cadre UE–États-Unis. Les deux premiers prévoient les clauses types (modules 2 et 3) et une société
    irlandaise pour l'UE. Cela suffit-il, et devons-nous conserver une analyse d'impact des transferts ?
+   Pour SerpApi, nous n'avons pas reçu le contrat demandé : sa politique publique (§ 11) cite seulement,
+   en termes généraux, les décisions d'adéquation, les clauses types ou des mécanismes équivalents. Peut-on
+   s'y appuyer en attendant, ou faut-il cesser d'utiliser ce prestataire tant que le contrat manque ?
 3. **Telegram.** Sans contrat de traitement connu, situé aux Émirats arabes unis d'après nos relevés, il reçoit
    pour nos propres traitements les adresses e-mail des comptes et, si le SAV est activé, les demandes réduites
    des correspondants. Hors de ce contrat, mais à risque : que devons-nous faire ?

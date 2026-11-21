@@ -75,8 +75,8 @@ sont dans `QUESTIONS-AVOCAT.md`.
 
 | Information | Article du DPA |
 | --- | --- |
-| Contrat de SerpApi, demandé le 06/11/2026 (les autres sont rangés dans `documents prestataires`) | Annexe IV |
-| Mécanisme de transfert de SerpApi. Registre DPF relevé le 06/11/2026 pour les autres (14 captures rangées) : à revérifier avant publication, Render et Netlify arrivant à échéance en décembre 2026 | Annexe IV |
+| Contrat de SerpApi, demandé le 06/11/2026 et relancé, sans réponse au 21/11/2026 (les autres sont rangés dans `documents prestataires`). En attendant, l'annexe IV cite sa politique publique du 27/08/2026 (§ 4, 10 et 11) | Annexe IV |
+| Mécanisme de transfert de SerpApi : sa politique cite des clauses types sans dire lesquelles s'appliquent, d'où la question 2 de l'avocat. Registre DPF relevé le 06/11/2026 pour les autres (14 captures rangées) : à revérifier avant publication, Render et Netlify arrivant à échéance en décembre 2026 | Annexe IV |
 
 **Réglé le 12/11/2026** (réponses du propriétaire) :
 - authentification à deux facteurs sur les comptes GitHub, Render, AWS et Stripe d'E-Com Shop, et disque
