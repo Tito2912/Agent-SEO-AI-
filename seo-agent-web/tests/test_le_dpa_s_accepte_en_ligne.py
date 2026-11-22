@@ -108,7 +108,7 @@ def test_publie_la_page_montre_le_texte_et_la_case(titulaire, publie) -> None:
     with _client(titulaire["id"]) as client:
         page = client.get("/settings/dpa").text
         compte = client.get("/settings/accounts").text
-    assert "Accord de traitement des données personnelles (DPA)" in page, "le texte du DPA"
+    assert "Accord personnalisé de sous-traitance des données personnelles (DPA)" in page, "le texte du DPA"
     assert 'name="habilite" type="checkbox" value="oui" required' in page
     assert 'name="adresse" type="text" required' in page, "l'adresse de l'organisation (annexe I)"
     assert 'href="/settings/dpa"' in compte.split('id="dpa"', 1)[1]

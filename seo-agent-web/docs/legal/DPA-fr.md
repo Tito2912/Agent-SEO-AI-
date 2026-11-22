@@ -1,4 +1,4 @@
-# Accord de traitement des données personnelles (DPA)
+# Accord personnalisé de sous-traitance des données personnelles (DPA)
 
 > **BROUILLON — NON PUBLIÉ, NON OPÉRATIONNEL.** Ce document n'est ni affiché sur le site ni proposé
 > aux clients. Il ne pourra l'être qu'une fois réglés les éléments marqués « À CONFIRMER », et après
@@ -27,7 +27,8 @@ facturation, support, sécurité), décrits dans la politique de confidentialit�
 Les demandes qui portent sur ces traitements relèvent de cette politique et ne sont pas transmises
 au Client.
 
-**Base.** Comme le permet l'article 28, paragraphe 6, du RGPD, le présent accord se fonde en partie
+**Base.** Le présent accord est un contrat de sous-traitance individualisé, conclu au titre de l'article
+28, paragraphes 3 et 4, du RGPD. Comme le permet l'article 28, paragraphe 6, il se fonde en partie
 sur les clauses contractuelles types de la décision d'exécution (UE) 2021/915 de la Commission du
 4 juin 2021. La partie A reprend leur texte officiel, avec les options indiquées ci-dessous, sauf sur
 les deux points suivants. Parce qu'il s'en écarte sur ces points, le présent accord n'est pas une
@@ -36,7 +37,7 @@ adoption intégrale de ces clauses.
 | Écart | Texte de la Commission | Ce que prévoit le présent accord | Motif |
 | --- | --- | --- | --- |
 | 1. Clause 7.7, point e) | Le sous-traitant convient avec chaque sous-traitant ultérieur d'une clause du tiers bénéficiaire : si le sous-traitant disparaît ou devient insolvable, le Client peut résilier le contrat du sous-traitant ultérieur et lui ordonner d'effacer ou de renvoyer les données. | Clause non reprise. Le Client peut, à tout moment et sans intervention d'E-Com Shop, télécharger ses données, supprimer ses projets ou son compte et retirer les accès accordés (annexe III). | Les contrats types de Render, Anthropic, OpenAI et Sentry, lus le 06/11/2026, ne prévoient pas ce droit, et E-Com Shop n'a pas les moyens de l'obtenir. E-Com Shop ne promet pas ce qu'elle ne peut pas tenir. |
-| 2. Clause 7.7, point a) | Information au moins 30 jours avant tout ajout ou remplacement d'un sous-traitant ultérieur. | Même délai, sauf remplacement urgent (clause complémentaire B3) : le Client est informé dès que raisonnablement possible et garde son droit d'opposition. | Une défaillance ou un risque de sécurité chez un prestataire peut imposer d'en changer sans attendre 30 jours, pour protéger les données. |
+| 2. Clause 7.7, point a) | Information au moins 30 jours avant tout ajout ou remplacement d'un sous-traitant ultérieur. | Même délai, sauf remplacement urgent (clause complémentaire B3) : le Client est informé avant le changement dès que l'urgence est identifiée, même avec un délai réduit, et seulement après s'il est matériellement impossible de le faire avant ; il garde son droit d'opposition. | Une défaillance ou un risque de sécurité chez un prestataire peut imposer d'en changer sans attendre 30 jours, pour protéger les données. |
 
 **Options retenues dans les clauses.** Clause 1 : article 28 du RGPD. Clause 5 (clause d'amarrage) :
 non retenue. Clause 7.7 : autorisation écrite générale, délai de 30 jours. Clauses 8 et 9 : RGPD. Les
@@ -52,6 +53,10 @@ ci-dessus.
 ## Partie A — Clauses
 
 Clauses contractuelles types
+
+Le texte de cette partie reproduit celui de la décision, à l'exception des deux écarts indiqués dans la
+présentation. Les clauses 2 (invariabilité) et 4 (hiérarchie) s'y lisent à la lumière de ces écarts : le
+présent accord n'est pas une adoption intégrale des clauses types.
 
 ### Section I
 
@@ -432,8 +437,11 @@ alors la part du prix déjà payée qui correspond à la période non utilisée,
 
 **Remplacement urgent (écart 2).** Lorsqu'un remplacement s'impose sans attendre (défaillance,
 cessation d'activité ou risque pour la sécurité d'un sous-traitant ultérieur), E-Com Shop informe le
-Client dès que raisonnablement possible, en indiquant le motif de l'urgence. Le Client conserve son
-droit d'opposition, qu'il exerce selon la procédure ci-dessus à compter de cette information.
+Client avant le changement dès que l'urgence est identifiée, même avec un délai réduit ; si cela est
+matériellement impossible, elle l'informe aussitôt après. Dans les deux cas, elle indique le motif de
+l'urgence et limite les données confiées au nouveau sous-traitant ultérieur au strict nécessaire. Le
+Client conserve son droit d'opposition et, à défaut de solution, son droit de résiliation prévu
+ci-dessus, qu'il exerce selon la même procédure à compter de cette information.
 
 **Copie des contrats (clause 7.7, point c)).** Les contrats publics sont indiqués à l'annexe IV ;
 E-Com Shop fournit les autres sur demande à contact@noyaru.com.
@@ -443,14 +451,16 @@ E-Com Shop fournit les autres sur demande à contact@noyaru.com.
 E-Com Shop notifie au Client toute violation de données personnelles concernant les données traitées
 au titre du présent accord dans les meilleurs délais après en avoir pris connaissance et, dans la
 mesure du possible, dans les 48 heures. La notification est adressée par e-mail à l'adresse du compte
-du Client. Le Client joint le contact de suivi d'E-Com Shop à contact@noyaru.com.
+du Client. Le Client peut joindre E-Com Shop, pour le suivi de la violation, à contact@noyaru.com.
 
 ### B5. Restitution et suppression
 
 Le Client indique son choix entre restitution et suppression par écrit à contact@noyaru.com ;
 supprimer lui-même ses projets ou son compte vaut choix de la suppression. À défaut de choix exprimé
 dans les 30 jours suivant la fin des services, les données sont supprimées. Sur demande à
-contact@noyaru.com, E-Com Shop certifie la suppression par e-mail.
+contact@noyaru.com, E-Com Shop certifie la suppression par e-mail, en deux temps : suppression des
+données de la base active et des fichiers d'analyse à la date indiquée, puis expiration des sauvegardes
+au plus tard à la date indiquée (30 jours après leur création).
 
 - **Base active et fichiers d'analyse** : à la suppression d'un projet ou du compte, les données
   correspondantes sont effacées de la base active, et les fichiers d'analyse le sont sur le disque et
@@ -487,7 +497,8 @@ Ces modalités précisent la clause 7.6 sans en limiter la portée.
 - **Frais** : chaque partie supporte ses propres frais d'audit. Pour un audit sur place, le Client
   rembourse en outre les frais raisonnables et justifiés exposés par E-Com Shop, sauf si l'audit révèle
   un manquement significatif d'E-Com Shop au présent accord ou s'il est exigé par une autorité de
-  contrôle.
+  contrôle. Ces frais ne peuvent avoir pour effet de rendre l'audit impossible ou déraisonnablement
+  difficile.
 
 ### B7. Obligations et responsabilité
 
@@ -504,4 +515,6 @@ les sommes payées par le Client au cours des 12 mois précédant le fait qui l'
 le prévoit l'article 10 des conditions générales pour les professionnels. Ces limites ne s'appliquent
 pas en cas de faute lourde ou de dol, ni aux responsabilités qu'une règle impérative interdit de
 limiter. Elles ne réduisent pas les droits des personnes concernées au titre de l'article 82 du RGPD,
-et une amende administrative reste à la charge de la partie à laquelle elle est infligée.
+et une amende administrative reste à la charge de la partie à laquelle elle est infligée. Ces limites ne
+s'appliquent pas non plus aux recours qu'une règle impérative, dont l'article 82, paragraphe 5, du
+RGPD, ouvre entre les parties.

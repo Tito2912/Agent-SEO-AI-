@@ -1,4 +1,4 @@
-# Data Processing Agreement (DPA)
+# Individualised Data Processing Agreement (DPA)
 
 > **DRAFT — NOT PUBLISHED, NOT OPERATIONAL.** This document is neither shown on the website nor
 > offered to customers. It can only be once the items marked “TO BE CONFIRMED” have been dealt with,
@@ -23,7 +23,8 @@ does not apply to the processing for which E-Com Shop is itself responsible (acc
 billing, support, security), described in the privacy policy (noyaru.com/en/privacy). Requests about
 that processing fall under that policy and are not passed on to the Customer.
 
-**Basis.** As Article 28(6) GDPR allows, this agreement is based in part on the standard contractual
+**Basis.** This agreement is an individualised processing contract, concluded under Article 28(3) and (4)
+GDPR. As Article 28(6) allows, it is based in part on the standard contractual
 clauses of Commission Implementing Decision (EU) 2021/915 of 4 June 2021. Part A reproduces their
 official text, with the options stated below, except on the following two points. Because it departs
 from them on these points, this agreement is not a full adoption of those clauses.
@@ -31,7 +32,7 @@ from them on these points, this agreement is not a full adoption of those clause
 | Deviation | Commission text | What this agreement provides | Reason |
 | --- | --- | --- | --- |
 | 1. Clause 7.7(e) | The processor agrees a third party beneficiary clause with each sub-processor: if the processor disappears or becomes insolvent, the Customer may terminate the sub-processor contract and instruct the sub-processor to erase or return the data. | Clause not adopted. The Customer can at any time, without any action by E-Com Shop, download its data, delete its projects or its account, and withdraw the access it granted (Annex III). | The standard contracts of Render, Anthropic, OpenAI and Sentry, read on 6 November 2026, do not provide this right, and E-Com Shop has no means of obtaining it. E-Com Shop does not promise what it cannot deliver. |
-| 2. Clause 7.7(a) | Notice at least 30 days before any addition or replacement of a sub-processor. | Same period, except for an urgent replacement (supplementary clause B3): the Customer is informed as soon as reasonably possible and keeps its right to object. | A failure or security risk at a provider may require changing it without waiting 30 days, to protect the data. |
+| 2. Clause 7.7(a) | Notice at least 30 days before any addition or replacement of a sub-processor. | Same period, except for an urgent replacement (supplementary clause B3): the Customer is informed before the change as soon as the urgency is identified, even with a shortened period, and only afterwards if it is materially impossible to do so beforehand; it keeps its right to object. | A failure or security risk at a provider may require changing it without waiting 30 days, to protect the data. |
 
 **Options selected in the clauses.** Clause 1: Article 28 GDPR. Clause 5 (docking clause): not adopted.
 Clause 7.7: general written authorisation, 30-day period. Clauses 8 and 9: GDPR. The references to
@@ -46,6 +47,10 @@ accordance with Clause 4, subject to the two deviations above.
 ## Part A — Clauses
 
 Standard contractual clauses
+
+The text of this part reproduces that of the Decision, except for the two deviations stated in the
+presentation. Clauses 2 (invariability) and 4 (hierarchy) are to be read in the light of these deviations:
+this agreement is not a full adoption of the standard clauses.
 
 ### Section I
 
@@ -416,9 +421,12 @@ terminate, without penalty, the services affected by the change. E-Com Shop then
 price already paid corresponding to the unused period, pro rata.
 
 **Urgent replacement (deviation 2).** Where a replacement cannot wait (failure, cessation of business or
-security risk at a sub-processor), E-Com Shop informs the Customer as soon as reasonably possible, stating
-the reason for the urgency. The Customer keeps its right to object, which it exercises under the procedure
-above from the date of this notice.
+security risk at a sub-processor), E-Com Shop informs the Customer before the change as soon as the urgency
+is identified, even with a shortened period; if that is materially impossible, it informs the Customer
+immediately afterwards. In both cases it states the reason for the urgency and limits the data entrusted to
+the new sub-processor to what is strictly necessary. The Customer keeps its right to object and, failing a
+solution, its right to terminate provided for above, which it exercises under the same procedure from the
+date of this notice.
 
 **Copies of contracts (Clause 7.7(c)).** Public contracts are listed in Annex IV; E-Com Shop provides the
 others on request to contact@noyaru.com.
@@ -427,15 +435,16 @@ others on request to contact@noyaru.com.
 
 E-Com Shop notifies the Customer of any personal data breach concerning the data processed under this
 agreement without undue delay after becoming aware of it and, where possible, within 48 hours. The
-notification is sent by email to the address of the Customer's account. The Customer reaches E-Com Shop's
-follow-up contact at contact@noyaru.com.
+notification is sent by email to the address of the Customer's account. The Customer may contact E-Com
+Shop about the follow-up of the breach at contact@noyaru.com.
 
 ### B5. Return and deletion
 
 The Customer states its choice between return and deletion in writing to contact@noyaru.com; deleting its
 projects or account itself counts as choosing deletion. If no choice is expressed within 30 days of the end
 of the services, the data is deleted. On request to contact@noyaru.com, E-Com Shop certifies the deletion by
-email.
+email, in two stages: deletion of the active database data and analysis files on the date stated, then
+expiry of the backups no later than the date stated (30 days after they are created).
 
 - **Active database and analysis files**: when a project or the account is deleted, the corresponding data
   is erased from the active database, and the analysis files are erased on disk and in remote storage.
@@ -467,7 +476,8 @@ These arrangements specify Clause 7.6 without limiting its scope.
   Access to systems is limited to what the audit requires and must not compromise their security.
 - **Costs**: each party bears its own audit costs. For an on-site audit, the Customer also reimburses the
   reasonable and justified costs incurred by E-Com Shop, unless the audit reveals a significant breach of this
-  agreement by E-Com Shop or is required by a supervisory authority.
+  agreement by E-Com Shop or is required by a supervisory authority. These costs cannot have the effect of
+  making the audit impossible or unreasonably difficult.
 
 ### B7. Obligations and liability
 
@@ -483,4 +493,5 @@ foreseeable damage, up to the higher of the following two amounts: the sums paid
 months preceding the event giving rise to liability, or €1,000, as provided by section 10 of the Terms and
 Conditions for business customers. These limits do not apply in the event of gross negligence or wilful
 misconduct, or to liabilities that a mandatory rule prohibits limiting. They do not reduce the rights of data
-subjects under Article 82 GDPR, and an administrative fine remains payable by the party on which it is imposed.
+subjects under Article 82 GDPR, and an administrative fine remains payable by the party on which it is imposed. These limits do not
+apply either to the remedies that a mandatory rule, including Article 82(5) GDPR, opens between the parties.

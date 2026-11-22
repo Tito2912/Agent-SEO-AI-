@@ -37,15 +37,23 @@ EUR-Lex : il n'a pas à être relu. Seuls comptent les deux écarts, les annexes
 7. **L'acceptation en ligne (B1).** Une case à cocher avec déclaration de pouvoir, et une preuve gardée pendant
    l'accord puis cinq ans : est-ce suffisant, y compris pour une nouvelle version ?
 
+8. **Les agences (annexe II).** Le contrat suppose que chaque client est lui-même responsable du traitement.
+   Si une agence utilise Noyaru pour le compte de ses propres clients, elle agit elle-même comme
+   sous-traitante, et E-Com Shop devient sa sous-traitante ultérieure. Faut-il une variante du contrat pour
+   ce cas, et laquelle ?
+
 ## Une question hors du contrat de traitement
 
-8. **Les contenus produits par IA (règlement (UE) 2024/1689, article 50, applicable depuis le 2 août 2026).**
+9. **Les contenus produits par IA (règlement (UE) 2024/1689, article 50, applicable depuis le 2 août 2026).**
    Noyaru rédige des articles et des corrections avec des modèles d'IA ; sur les plans qui l'incluent, il génère
    aussi des illustrations d'articles avec un modèle d'OpenAI. Chaque illustration porte un marquage lisible par
    machine (métadonnée IPTC « trainedAlgorithmicMedia »), sans mention visible ; les textes ne portent aucun
    marquage. Le client relit chaque contenu avant sa mise en ligne, sauf s'il active la publication automatique,
    et reste responsable de ce qu'il publie (CGU, articles 6 et 7). Sommes-nous « fournisseur » au sens du
-   paragraphe 2, et ce marquage suffit-il, y compris pour les textes ? Le client doit-il signaler lui-même ces
+   paragraphe 2, et ce marquage suffit-il, y compris pour les textes ? Nos fonctions de rédaction d'articles
+  (septembre 2026) et d'illustrations (2 novembre 2026) ont été mises en service après le 2 août 2026 :
+  bénéficient-elles du délai du 2 décembre 2026 que le règlement (UE) 2026/1744 prévoit pour le marquage ?
+  Sinon, quel marquage est possible pour un texte ? Le client doit-il signaler lui-même ces
    contenus à ses lecteurs, et devons-nous l'en avertir dans les CGU ?
 
 ## Ce que nous pouvons fournir
