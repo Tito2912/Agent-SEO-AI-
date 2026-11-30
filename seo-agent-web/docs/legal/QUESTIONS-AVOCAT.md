@@ -1,8 +1,7 @@
 # Noyaru : relecture ciblée du contrat de traitement des données, et une autre question
 
 **À l'attention de l'avocat.** E-Com Shop (SASU, 934 934 308 R.C.S. Paris) édite Noyaru, un logiciel en ligne
-d'audit et de correction SEO pour les professionnels. Petite structure : 7 comptes, 1 abonnement actif au
-06/11/2026. **Nous ne demandons pas un audit**, mais une réponse courte aux questions ci-dessous, à un prix
+d'audit et de correction SEO pour les professionnels. Petite structure. **Nous ne demandons pas un audit**, mais une réponse courte aux questions ci-dessous, à un prix
 convenu d'avance.
 
 **Le document joint.** Notre contrat de traitement (article 28 du RGPD) se fonde « en partie » sur les clauses
