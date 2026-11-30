@@ -1,0 +1,31 @@
+{% extends "layout.html" %}
+
+{# L'EXPORT D'UN COMPTE CHARGE (30/11/2026) : sa preparation depasse ce qu'une requete peut attendre.
+   La page se recharge sur la meme adresse ; des que le ZIP est pret, le navigateur le telecharge. #}
+{% block head_extra %}<meta http-equiv="refresh" content="5" />{% endblock %}
+
+{% block title %}{{ tr("Préparation de vos données") }} - Noyaru{% endblock %}
+
+{% block crumbs %}
+  <span class="crumb-current">{{ tr("Paramètres") }}</span>
+  <span class="crumb-sep">/</span>
+  <a href="/settings/accounts#mes-donnees">{{ tr("Mon compte") }}</a>
+  <span class="crumb-sep">/</span>
+  <span class="crumb-current">{{ tr("Mes données") }}</span>
+{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <h1>{{ tr("Préparation de vos données") }}</h1>
+    <p class="muted">{{ tr("Votre compte a beaucoup de fichiers d’analyse : leur préparation prend quelques minutes. Le téléchargement démarre tout seul sur cette page dès que l’archive est prête.") }}</p>
+  </div>
+  <section class="card setting-card" id="export-en-cours">
+    {% if total %}
+      <p>{{ tr("Fichiers d’analyse préparés : {faits} sur {total}.", faits=faits, total=total) }}</p>
+    {% else %}
+      <p>{{ tr("Lecture de vos données en cours…") }}</p>
+    {% endif %}
+    <p class="muted small">{{ tr("Vous pouvez quitter cette page : l’archive vous attend une heure, et le même bouton de « Mon compte » la télécharge sans compter un nouvel export.") }}</p>
+    <a class="btn" href="/settings/accounts#mes-donnees">{{ tr("Revenir à Mon compte") }}</a>
+  </section>
+{% endblock %}

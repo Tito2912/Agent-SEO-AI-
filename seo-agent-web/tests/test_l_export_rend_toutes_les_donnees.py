@@ -16,6 +16,8 @@ import json
 import os
 import sys
 import tempfile
+import threading
+import time
 import uuid
 import zipfile
 from pathlib import Path
@@ -291,30 +293,39 @@ def test_la_liste_S3_ne_telecharge_RIEN_et_suit_les_pages(monkeypatch, tmp_path)
 
 def test_un_second_clic_pendant_la_preparation_ne_relance_RIEN_et_ne_compte_PAS(comptes, monkeypatch) -> None:
     """05/11/2026 : des clics en double, pendant une préparation, avaient épuisé la limite par heure."""
-    monkeypatch.setattr(m, "_EXPORTS_EN_COURS", {comptes["a"]})
+    en_cours = m._Export()
+    en_cours.faits, en_cours.total = 120, 17534
+    monkeypatch.setattr(m, "_EXPORTS", {comptes["a"]: en_cours})
     monkeypatch.setattr(m, "_preparer_export", lambda *a: pytest.fail("un export est déjà en préparation"))
     monkeypatch.setattr(m, "_rate_limit_retry_after", lambda **kw: pytest.fail("le second clic ne compte pas"))
     with _client(comptes["a"]) as client:
         reponse = client.get("/settings/account/export.zip", follow_redirects=False)
-    assert reponse.status_code == 303 and "msg=" in reponse.headers["location"]
+    assert reponse.status_code == 200 and reponse.headers["cache-control"] == "no-store"
+    assert '<meta http-equiv="refresh" content="5"' in reponse.text
+    assert "120 sur 17534" in reponse.text
+    assert m._EXPORTS == {comptes["a"]: en_cours}, "la préparation continue"
 
 
 def test_la_limite_par_heure_LIBERE_le_verrou(comptes, monkeypatch) -> None:
-    monkeypatch.setattr(m, "_EXPORTS_EN_COURS", set())
+    monkeypatch.setattr(m, "_EXPORTS", {})
     monkeypatch.setattr(m, "_rate_limit_retry_after", lambda **kw: 1200)
     with _client(comptes["a"]) as client:
         reponse = client.get("/settings/account/export.zip", follow_redirects=False)
     assert reponse.status_code == 303 and "err=" in reponse.headers["location"]
-    assert m._EXPORTS_EN_COURS == set()
+    assert m._EXPORTS == {}
 
 
 def test_le_verrou_se_LIBERE_meme_quand_la_preparation_echoue(comptes, monkeypatch) -> None:
-    monkeypatch.setattr(m, "_EXPORTS_EN_COURS", set())
+    monkeypatch.setattr(m, "_EXPORTS", {})
+    crees: list[str] = []
+    vrai = tempfile.mkstemp
+    monkeypatch.setattr(m.tempfile, "mkstemp", lambda **kw: (lambda r: crees.append(r[1]) or r)(vrai(**kw)))
     monkeypatch.setattr(m.export_compte, "construire", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("panne")))
     with _client(comptes["a"]) as client:
         reponse = client.get("/settings/account/export.zip", follow_redirects=False)
     assert reponse.status_code == 303 and "err=" in reponse.headers["location"]
-    assert m._EXPORTS_EN_COURS == set()
+    assert m._EXPORTS == {}
+    assert crees and not any(os.path.exists(c) for c in crees), "le ZIP inachevé est effacé"
 
 
 def test_sans_connexion_aucun_export(comptes) -> None:
@@ -346,4 +357,128 @@ def test_le_bouton_est_dans_Mon_compte(comptes) -> None:
     assert 'href="/settings/account/export.zip"' in section
     # Sans « download » : il cachait la préparation et téléchargeait la page d'erreur au lieu de l'afficher.
     assert "download" not in section.split('href="/settings/account/export.zip"', 1)[1].split(">", 1)[0]
-    assert "jusqu’à une minute" in section
+    assert "page d’attente" in section
+
+
+# ── Le compte chargé (30/11/2026) ────────────────────────────────────────────────────────────
+# En production, chaque export durait 70 à 73 s et son manifeste disait « délai atteint » : 725
+# fichiers d'analyse copiés, 16 809 laissés de côté. Une cinquantaine de petits JSON par analyse,
+# lus un par un dans S3 à ~83 ms chacun.
+
+def test_les_fichiers_d_analyse_se_lisent_EN_PARALLELE(comptes, tmp_path) -> None:
+    """Quatre lectures doivent être en cours ensemble pour passer la barrière : lues une par une,
+    elles la feraient expirer et les fichiers seraient laissés de côté."""
+    barriere = threading.Barrier(4, timeout=5)
+
+    def lent(nom):
+        def ouvrir():
+            barriere.wait()
+            return io.BytesIO(nom.encode())
+        return export_compte.Fichier(nom, len(nom), 1, ouvrir)
+
+    fichiers = [lent("analyses/r/%d.json" % i) for i in range(8)]
+    with m.DB.session() as db:
+        manifeste = export_compte.construire(db, db.get(User, comptes["a"]), tmp_path / "p.zip", fichiers=fichiers,
+                                             paralleles=4)
+    assert manifeste["analyses"]["fichiers"] == 8 and manifeste["analyses"]["laisses_de_cote"] == []
+    with zipfile.ZipFile(tmp_path / "p.zip") as archive:
+        assert archive.read("analyses/r/5.json") == b"analyses/r/5.json"
+
+
+def test_les_lectures_d_avance_restent_sous_leur_PLAFOND_et_un_gros_fichier_part_SEUL(
+        comptes, tmp_path, monkeypatch) -> None:
+    """Le site a 512 Mo : ce qui est lu d'avance reste borné, un gros fichier part en flux."""
+    monkeypatch.setattr(export_compte, "LU_D_AVANCE_MAX", 10)
+    monkeypatch.setattr(export_compte, "EN_MEMOIRE_MAX", 50)
+    garde, ouverts, pic = threading.Lock(), [0], [0]
+
+    def fichier(nom, contenu, date):
+        def ouvrir():
+            with garde:
+                ouverts[0] += 1
+                pic[0] = max(pic[0], ouverts[0])
+            time.sleep(0.02)
+            with garde:
+                ouverts[0] -= 1
+            return io.BytesIO(contenu)
+        return export_compte.Fichier(nom, len(contenu), date, ouvrir)
+
+    fichiers = [fichier("analyses/petit-%d.json" % i, b"abcd", 100 - i) for i in range(9)]
+    fichiers.insert(4, fichier("analyses/gros.json", b"g" * 80, 95.5))
+    with m.DB.session() as db:
+        manifeste = export_compte.construire(db, db.get(User, comptes["a"]), tmp_path / "m.zip", fichiers=fichiers,
+                                             paralleles=8)
+    assert manifeste["analyses"]["fichiers"] == 10 and manifeste["analyses"]["octets"] == 9 * 4 + 80
+    assert pic[0] <= 2, "10 octets d'avance au plus : deux fichiers de 4"
+    with zipfile.ZipFile(tmp_path / "m.zip") as archive:
+        assert archive.read("analyses/gros.json") == b"g" * 80
+
+
+def test_un_fichier_ILLISIBLE_lu_en_parallele_ne_compte_pas_dans_les_octets(comptes, tmp_path) -> None:
+    def casse():
+        raise ConnectionError("S3 injoignable")
+
+    fichiers = [export_compte.Fichier("analyses/perdu.json", 5, 3, casse), _en_memoire("analyses/a.json", b"aaaaa", 2),
+                _en_memoire("analyses/b.json", b"bbbbb", 1)]
+    with m.DB.session() as db:
+        manifeste = export_compte.construire(db, db.get(User, comptes["a"]), tmp_path / "x.zip", fichiers=fichiers,
+                                             paralleles=4, plafond=10)
+    assert "analyses/perdu.json" in manifeste["analyses"]["laisses_de_cote"]
+    assert manifeste["analyses"]["octets"] == 5 * manifeste["analyses"]["fichiers"]
+    with zipfile.ZipFile(tmp_path / "x.zip") as archive:
+        assert archive.read("analyses/a.json") == b"aaaaa" and "analyses/perdu.json" not in archive.namelist()
+
+
+def test_le_suivi_compte_les_fichiers_prepares(comptes, tmp_path) -> None:
+    etapes: list[tuple[int, int]] = []
+    fichiers = [_en_memoire("analyses/%d.json" % i, b"x", i) for i in range(3)]
+    with m.DB.session() as db:
+        export_compte.construire(db, db.get(User, comptes["a"]), tmp_path / "s.zip", fichiers=fichiers,
+                                 paralleles=2, progres=lambda faits, total: etapes.append((faits, total)))
+    assert etapes == [(1, 3), (2, 3), (3, 3)]
+
+
+def test_une_preparation_LONGUE_affiche_une_page_d_attente_puis_le_ZIP_part_sans_compter(
+        comptes, monkeypatch) -> None:
+    feu = threading.Event()
+    vrai = export_compte.construire
+    limites: list[str] = []
+    vraie_limite = m._rate_limit_retry_after
+
+    def construire_lent(*a, **k):
+        assert k["paralleles"] > 1 and k["delai_s"] >= 600, "la préparation à part a le temps et lit en parallèle"
+        feu.wait(10)
+        return vrai(*a, **k)
+
+    monkeypatch.setattr(m, "_EXPORTS", {})
+    monkeypatch.setattr(m, "_EXPORT_ATTENTE_S", 0.05)
+    monkeypatch.setattr(m.export_compte, "construire", construire_lent)
+    monkeypatch.setattr(m, "_rate_limit_retry_after", lambda **kw: limites.append(kw["bucket"]) or vraie_limite(**kw))
+    with _client(comptes["a"]) as client:
+        attente = client.get("/settings/account/export.zip", follow_redirects=False)
+        assert attente.status_code == 200 and "text/html" in attente.headers["content-type"]
+        assert '<meta http-equiv="refresh" content="5"' in attente.text
+        assert 'href="/settings/accounts#mes-donnees"' in attente.text
+        export = m._EXPORTS[comptes["a"]]
+        feu.set()
+        assert export.termine.wait(10)
+        chemin = export.chemin
+        pret = client.get("/settings/account/export.zip", follow_redirects=False)
+    assert pret.status_code == 200 and pret.headers["content-type"] == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(pret.content)) as archive:
+        assert comptes["email_a"] in archive.read("donnees/users.json").decode("utf-8")
+    assert limites == ["account_export"], "revenir chercher le ZIP ne compte pas un nouvel export"
+    assert m._EXPORTS == {} and not os.path.exists(chemin)
+
+
+def test_un_ZIP_pret_que_personne_ne_vient_chercher_est_EFFACE_au_bout_d_une_heure(
+        comptes, monkeypatch, tmp_path) -> None:
+    oublie = tmp_path / "oublie.zip"
+    oublie.write_bytes(b"PK")
+    ancien = m._Export()
+    ancien.chemin, ancien.fini_a = str(oublie), time.monotonic() - m._EXPORT_GARDE_S - 1
+    ancien.termine.set()
+    monkeypatch.setattr(m, "_EXPORTS", {"un-autre-compte": ancien})
+    with _client(comptes["a"]) as client:
+        client.get("/settings/account/export.zip")
+    assert not oublie.exists() and "un-autre-compte" not in m._EXPORTS

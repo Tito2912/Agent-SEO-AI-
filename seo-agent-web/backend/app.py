@@ -16163,27 +16163,89 @@ def settings_account_export(request: Request) -> Response:
         raise HTTPException(status_code=401, detail="auth_required")
     uid = str(user.id)
     back = "/settings/accounts#mes-donnees"
+    _oublier_les_exports_perimes()
     # Un export a la fois par compte : un second clic pendant la preparation ne relance rien, et
     # ne compte PAS dans la limite par heure (05/11/2026 : des clics en double l'avaient epuisee).
     with _EXPORTS_GARDE:
-        if uid in _EXPORTS_EN_COURS:
-            return RedirectResponse(url=_path_with_flash(
-                back, msg="Votre export est déjà en préparation : le téléchargement va démarrer."), status_code=303)
-        _EXPORTS_EN_COURS.add(uid)
-    try:
+        export = _EXPORTS.get(uid)
+        nouveau = export is None
+        if nouveau:
+            export = _EXPORTS[uid] = _Export()
+    if nouveau:
         retry = _rate_limit_retry_after(bucket="account_export", subject=uid, limit=3, window_s=3600)
         if isinstance(retry, int):
+            _retirer_l_export(uid, export)
             return RedirectResponse(url=_path_with_flash(
                 back, err=f"Trop d’exports en peu de temps. Réessaie dans {_format_retry_after(retry)}."),
                 status_code=303)
-        return _preparer_export(request, user, uid, back)
-    finally:
-        with _EXPORTS_GARDE:
-            _EXPORTS_EN_COURS.discard(uid)
+        threading.Thread(target=_preparer_export, args=(request, user, uid, export, i18n.current_lang()),
+                         name="export-compte", daemon=True).start()
+        # Un petit compte repart avec son ZIP dans la meme requete ; un gros attend sur une page.
+        export.termine.wait(_EXPORT_ATTENTE_S)
+    if not export.termine.is_set():
+        resp = templates.TemplateResponse("settings_export_attente.html", {
+            "request": request, "project": None, "faits": export.faits, "total": export.total})
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+    _retirer_l_export(uid, export)
+    if export.erreur or not export.chemin:
+        return RedirectResponse(url=_path_with_flash(
+            back, err="L’export n’a pas pu être préparé. Réessaie dans quelques minutes."), status_code=303)
+    reponse = FileResponse(export.chemin, media_type="application/zip",
+                           filename="noyaru-donnees-%s.zip" % datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+                           background=BackgroundTask(_effacer_sans_erreur, export.chemin))
+    reponse.headers["Cache-Control"] = "no-store"
+    return reponse
+
+
+# 30/11/2026 : en production, chaque export durait 70 a 73 s et laissait 96 % des fichiers d'analyse de
+# cote (lus un par un dans S3). La preparation tourne desormais a part, lit S3 en parallele et dispose
+# de dix minutes ; la requete attend au plus `_EXPORT_ATTENTE_S`, puis une page d'attente prend le relais.
+_EXPORT_ATTENTE_S = 20.0
+_EXPORT_DELAI_ANALYSES_S = 600.0
+_EXPORT_LECTURES_PARALLELES = 8
+# Un ZIP pret que personne ne vient chercher est efface au bout d'une heure.
+_EXPORT_GARDE_S = 3600.0
+
+
+class _Export:
+    """Un export en preparation, puis pret (`chemin`) ou en echec (`erreur`)."""
+
+    def __init__(self) -> None:
+        self.termine = threading.Event()
+        self.chemin = ""
+        self.erreur = ""
+        self.faits = 0
+        self.total = 0
+        self.fini_a = 0.0
 
 
 _EXPORTS_GARDE = threading.Lock()
-_EXPORTS_EN_COURS: set[str] = set()
+_EXPORTS: dict[str, _Export] = {}
+
+
+def _effacer_sans_erreur(chemin: str) -> None:
+    try:
+        os.unlink(chemin)
+    except OSError:
+        pass
+
+
+def _retirer_l_export(uid: str, export: _Export) -> None:
+    with _EXPORTS_GARDE:
+        if _EXPORTS.get(uid) is export:
+            del _EXPORTS[uid]
+
+
+def _oublier_les_exports_perimes() -> None:
+    limite = time.monotonic() - _EXPORT_GARDE_S
+    with _EXPORTS_GARDE:
+        perimes = [(uid, e) for uid, e in _EXPORTS.items() if e.termine.is_set() and e.fini_a < limite]
+        for uid, _ in perimes:
+            del _EXPORTS[uid]
+    for _, export in perimes:
+        if export.chemin:
+            _effacer_sans_erreur(export.chemin)
 
 
 def _fichiers_d_analyse_du_compte(uid: str) -> list[Any]:
@@ -16207,30 +16269,48 @@ def _fichiers_d_analyse_du_compte(uid: str) -> list[Any]:
     return fichiers
 
 
-def _preparer_export(request: Request, user: Any, uid: str, back: str) -> Response:
-    fichiers = _fichiers_d_analyse_du_compte(uid)
-    descripteur, chemin = tempfile.mkstemp(prefix="noyaru-export-", suffix=".zip")
-    os.close(descripteur)
+def _preparer_export(request: Request, user: Any, uid: str, export: _Export, langue: str) -> None:
+    """Le ZIP du compte, hors de la requete ; `export` dit ou il en est, puis ou il se trouve."""
+    debut = time.monotonic()
+
+    def suivre(faits: int, total: int) -> None:
+        export.faits, export.total = faits, total
+
+    chemin = ""
     try:
+        fichiers = _fichiers_d_analyse_du_compte(uid)
+        descripteur, chemin = tempfile.mkstemp(prefix="noyaru-export-", suffix=".zip")
+        os.close(descripteur)
         with DB.session() as db:
-            manifeste = export_compte.construire(db, user, Path(chemin), fichiers=fichiers,
-                                                 langue=i18n.current_lang())
+            manifeste = export_compte.construire(
+                db, user, Path(chemin), fichiers=fichiers, langue=langue, delai_s=_EXPORT_DELAI_ANALYSES_S,
+                paralleles=_EXPORT_LECTURES_PARALLELES, progres=suivre)
     except Exception as e:
-        os.unlink(chemin)
+        if chemin:
+            _effacer_sans_erreur(chemin)
+        export.erreur = type(e).__name__
         logger.error("[EXPORT] echec pour %s : %s: %s", uid, type(e).__name__, e)
-        _audit_log(request, action="account.export", status="error", user=user,
-                   meta={"error": type(e).__name__})
-        return RedirectResponse(url=_path_with_flash(
-            back, err="L’export n’a pas pu être préparé. Réessaie dans quelques minutes."), status_code=303)
-    _audit_log(request, action="account.export", status="ok", user=user, meta={
-        "tables": len(manifeste["tables"]), "lignes": sum(manifeste["tables"].values()),
-        "fichiers": manifeste["analyses"]["fichiers"],
-        "laisses_de_cote": len(manifeste["analyses"]["laisses_de_cote"])})
-    reponse = FileResponse(chemin, media_type="application/zip",
-                           filename="noyaru-donnees-%s.zip" % datetime.now(timezone.utc).strftime("%Y-%m-%d"),
-                           background=BackgroundTask(os.unlink, chemin))
-    reponse.headers["Cache-Control"] = "no-store"
-    return reponse
+        try:
+            _audit_log(request, action="account.export", status="error", user=user,
+                       meta={"error": type(e).__name__})
+        except Exception:  # noqa: BLE001 — le journal ne doit pas bloquer la fin de l'export
+            logger.warning("[EXPORT] trace d'echec non ecrite")
+    else:
+        analyses = manifeste["analyses"]
+        logger.info("[EXPORT] pret en %.1f s : %d fichiers d'analyse, %d laisses de cote, delai atteint=%s",
+                    time.monotonic() - debut, analyses["fichiers"], len(analyses["laisses_de_cote"]),
+                    analyses["delai_atteint"])
+        try:
+            _audit_log(request, action="account.export", status="ok", user=user, meta={
+                "tables": len(manifeste["tables"]), "lignes": sum(manifeste["tables"].values()),
+                "fichiers": analyses["fichiers"], "laisses_de_cote": len(analyses["laisses_de_cote"]),
+                "secondes": round(time.monotonic() - debut, 1)})
+        except Exception:  # noqa: BLE001
+            logger.warning("[EXPORT] trace de reussite non ecrite")
+        export.chemin = chemin
+    finally:
+        export.fini_a = time.monotonic()
+        export.termine.set()
 
 
 def _membre_d_un_autre_compte(user_id: str) -> bool:

@@ -27,6 +27,8 @@ import re
 import shutil
 import time
 import zipfile
+from collections import deque
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -49,6 +51,12 @@ TABLES_EXCLUES = {"password_reset_tokens", "email_verification_tokens", "rate_li
 # reste est listé dans le manifeste (et remis sur demande).
 PLAFOND_ANALYSES = 300 * 1024 * 1024
 DELAI_ANALYSES_S = 60.0
+# Lectures en parallèle (30/11/2026) : en production, chaque analyse laisse une cinquantaine de petits
+# fichiers dans S3, lus un par un à ~83 ms ; le délai tombait après 725 fichiers sur 17 534. Les
+# fichiers lus d'avance tiennent en mémoire, sous ce plafond (le site a 512 Mo) ; un gros fichier
+# part en flux, seul.
+LU_D_AVANCE_MAX = 32 * 1024 * 1024
+EN_MEMOIRE_MAX = 4 * 1024 * 1024
 
 
 def nettoyer(valeur: Any) -> Any:
@@ -172,11 +180,38 @@ Questions: contact@noyaru.com.
 """
 
 
+def _lire(fichier: Fichier) -> bytes:
+    with fichier.ouvrir() as source:
+        return source.read()
+
+
+class _Immediat:
+    """Sans parallélisme : la lecture se fait au moment de la demander, comme avant le 30/11/2026."""
+
+    def submit(self, fonction: Callable[..., Any], *args: Any) -> Future:
+        resultat: Future = Future()
+        try:
+            resultat.set_result(fonction(*args))
+        except Exception as e:  # noqa: BLE001 — rendue à qui lit le résultat
+            resultat.set_exception(e)
+        return resultat
+
+    def __enter__(self) -> "_Immediat":
+        return self
+
+    def __exit__(self, *_: Any) -> None:
+        return None
+
+
 def construire(session: Any, user: Any, destination: Path, *, fichiers: Iterable[Fichier],
                plafond: int = PLAFOND_ANALYSES, delai_s: float = DELAI_ANALYSES_S, langue: str = "fr",
                maintenant: Callable[[], dt.datetime] | None = None,
-               horloge: Callable[[], float] = time.monotonic) -> dict[str, Any]:
-    """Écrit le ZIP dans `destination` ; rend le manifeste."""
+               horloge: Callable[[], float] = time.monotonic, paralleles: int = 1,
+               progres: Callable[[int, int], None] | None = None) -> dict[str, Any]:
+    """Écrit le ZIP dans `destination` ; rend le manifeste.
+
+    `paralleles` lit plusieurs fichiers d'analyse à la fois ; l'archive, elle, s'écrit d'un seul fil.
+    `progres(faits, total)` suit les fichiers d'analyse retenus."""
     instant = (maintenant or (lambda: dt.datetime.now(dt.timezone.utc)))()
     donnees = lignes_du_compte(session, str(user.id))
     manifeste: dict[str, Any] = {"genere_le": instant.isoformat(), "compte": str(user.id),
@@ -191,24 +226,65 @@ def construire(session: Any, user: Any, destination: Path, *, fichiers: Iterable
         retenus: dict[str, Fichier] = {}
         for fichier in sorted(fichiers, key=lambda f: f.date, reverse=True):
             retenus.setdefault(fichier.nom, fichier)
-        total, debut = 0, horloge()
-        for fichier in retenus.values():
-            if total + fichier.taille > plafond:
-                manifeste["analyses"]["laisses_de_cote"].append(fichier.nom)
-                continue
-            if horloge() - debut > delai_s:
-                manifeste["analyses"]["delai_atteint"] = True
-                manifeste["analyses"]["laisses_de_cote"].append(fichier.nom)
-                continue
+        analyses = manifeste["analyses"]
+        laisses = analyses["laisses_de_cote"]
+        # `total` compte ce qui est retenu, lu ou en cours de lecture : un échec le rend.
+        total, debut, en_vol = 0, horloge(), 0
+        en_attente: deque[tuple[Fichier, Future]] = deque()
+        nombre = len(retenus)
+
+        def signaler() -> None:
+            if progres is not None:
+                progres(analyses["fichiers"], nombre)
+
+        def ecrire_le_plus_ancien() -> None:
+            nonlocal total, en_vol
+            fichier, lecture = en_attente.popleft()
+            en_vol -= fichier.taille
             try:
-                with fichier.ouvrir() as source, archive.open(fichier.nom, "w") as cible:
-                    shutil.copyfileobj(source, cible, 1024 * 1024)
+                contenu = lecture.result()
             except Exception:  # noqa: BLE001 — un fichier illisible n'empêche pas l'export
-                manifeste["analyses"]["laisses_de_cote"].append(fichier.nom)
-                continue
-            total += fichier.taille
-            manifeste["analyses"]["fichiers"] += 1
-        manifeste["analyses"]["octets"] = total
+                total -= fichier.taille
+                laisses.append(fichier.nom)
+                return
+            archive.writestr(fichier.nom, contenu)
+            analyses["fichiers"] += 1
+            signaler()
+
+        lecteur = ThreadPoolExecutor(max_workers=paralleles, thread_name_prefix="export") if paralleles > 1 \
+            else _Immediat()
+        with lecteur:
+            for fichier in retenus.values():
+                if total + fichier.taille > plafond:
+                    laisses.append(fichier.nom)
+                    continue
+                if horloge() - debut > delai_s:
+                    analyses["delai_atteint"] = True
+                    laisses.append(fichier.nom)
+                    continue
+                total += fichier.taille
+                if fichier.taille > EN_MEMOIRE_MAX:
+                    # Un gros fichier part en flux, seul, après ceux déjà demandés.
+                    while en_attente:
+                        ecrire_le_plus_ancien()
+                    try:
+                        with fichier.ouvrir() as source, archive.open(fichier.nom, "w") as cible:
+                            shutil.copyfileobj(source, cible, 1024 * 1024)
+                    except Exception:  # noqa: BLE001
+                        total -= fichier.taille
+                        laisses.append(fichier.nom)
+                        continue
+                    analyses["fichiers"] += 1
+                    signaler()
+                    continue
+                while en_attente and (len(en_attente) >= paralleles * 4
+                                      or en_vol + fichier.taille > LU_D_AVANCE_MAX):
+                    ecrire_le_plus_ancien()
+                en_attente.append((fichier, lecteur.submit(_lire, fichier)))
+                en_vol += fichier.taille
+            while en_attente:
+                ecrire_le_plus_ancien()
+        analyses["octets"] = total
         archive.writestr("manifeste.json", json.dumps(manifeste, ensure_ascii=False, indent=2))
         nom, texte = ("README.txt", README) if langue == "en" else ("LISEZMOI.txt", LISEZMOI)
         archive.writestr(nom, texte.format(date=instant.strftime("%d/%m/%Y %H:%M"),
