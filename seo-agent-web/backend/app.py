@@ -3708,7 +3708,10 @@ def _assistant_claude_chat(messages: list[dict[str, str]], *, system: str, model
     payload: dict[str, Any] = {
         "model": model,
         "max_tokens": 1024,
-        "temperature": 0.3,
+        # NI `temperature`, NI `top_p`, NI `top_k`. Anthropic marque ses textes d'un filigrane
+        # (reglement (UE) 2024/1689, article 50) et previent qu'il n'est pas fiable sur certains
+        # modeles, dont Haiku 4.5 et Sonnet 4.6, des qu'un de ces reglages quitte sa valeur par
+        # defaut — page « How Claude marks AI-generated content », lue le 30/11/2026.
         "system": system,
         "messages": messages,
     }
