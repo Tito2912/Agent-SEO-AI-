@@ -3721,5 +3721,12 @@
   "Le CMS indique un brouillon. L’écriture en cours reste à confirmer.": "The CMS reports a draft. The current operation is still awaiting confirmation.",
   "Le CMS indique une publication. L’écriture en cours reste à confirmer.": "The CMS reports the article as published. The current operation is still awaiting confirmation.",
   "Le CMS indique un brouillon. La publication précédente reste à vérifier dans votre CMS.": "The CMS reports a draft. Check the previous publishing attempt in your CMS.",
-  "La connexion a changé. Vérifiez le résultat directement dans votre CMS.": "The connection changed. Check the result directly in your CMS."
+  "La connexion a changé. Vérifiez le résultat directement dans votre CMS.": "The connection changed. Check the result directly in your CMS.",
+  "Le {date}, votre CMS a refusé l’accès de cette connexion. Déconnectez la publication, puis reconnectez-la avec un accès valide.": "On {date}, your CMS refused access to this connection. Disconnect publishing, then reconnect it with valid access.",
+  "Connexion vérifiée le {date}": "Connection verified on {date}",
+  "Connexion vérifiée à son enregistrement": "Connection verified when it was saved",
+  "Votre CMS refuse désormais cet accès : mot de passe ou jeton révoqué, ou droits retirés. Déconnectez la publication, puis reconnectez-la avec un accès valide.": "Your CMS now refuses this access: password or token revoked, or rights removed. Disconnect publishing, then reconnect it with valid access.",
+  "Cette connexion ne désigne plus le site de ce projet. Déconnectez la publication, puis reconnectez-la avec l’adresse du site.": "This connection no longer points to this project’s site. Disconnect publishing, then reconnect it with the site’s address.",
+  "Votre CMS n’a pas répondu. La connexion reste enregistrée ; réessayez dans quelques minutes.": "Your CMS did not respond. The connection stays saved; try again in a few minutes.",
+  "Votre CMS limite les requêtes pour le moment. La connexion reste enregistrée ; réessayez dans quelques minutes.": "Your CMS is limiting requests for now. The connection stays saved; try again in a few minutes."
 }

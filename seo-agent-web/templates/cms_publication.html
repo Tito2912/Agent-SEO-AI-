@@ -21,7 +21,12 @@
 <button class="btn primary">{{ tr("Vérifier et enregistrer la connexion") }}</button>
 </form></section>
 {% else %}
-<section class="card"><h2>{{ platforms[platform] }}</h2><p>{{ tr("Connexion vérifiée") }} · {{ meta.label }}</p>
+<section class="card"><h2>{{ platforms[platform] }}</h2>
+{# Le resultat du DERNIER controle, date (30/11/2026) : une connexion enregistree n'est pas une
+   connexion qui marche encore. #}
+{% if failed_on %}<p class="alert error" role="alert">{{ tr("Le {date}, votre CMS a refusé l’accès de cette connexion. Déconnectez la publication, puis reconnectez-la avec un accès valide.", date=failed_on) }}</p><p>{{ meta.label }}</p>
+{% elif verified_on %}<p>{{ tr("Connexion vérifiée le {date}", date=verified_on) }} · {{ meta.label }}</p>
+{% else %}<p>{{ tr("Connexion vérifiée à son enregistrement") }} · {{ meta.label }}</p>{% endif %}
 {% if versions %}<form method="post" action="/projects/{{ slug }}/content/publication/prepare" class="cms-form">
 <input type="hidden" name="_csrf" value="{{ request.state.csrf_token or '' }}"><input type="hidden" name="platform" value="{{ platform }}">
 <label>{{ tr("Article et langue") }}<select name="version" required>{% for v in versions %}<option value="{{ v.task_id }}|{{ v.language }}">{{ v.title }} · {{ v.label }}</option>{% endfor %}</select></label>

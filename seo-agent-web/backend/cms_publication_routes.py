@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict
+from datetime import datetime, timezone
 import re
 from .cms_content_media import validate_image
 
@@ -16,7 +17,7 @@ from .cms_commun import CmsError, fingerprint
 from .cms_content_adapters import AdapterError, ArticleDraft, get_adapter
 from .cms_content_transport import ContentTransport
 from .i18n import JSONResponse
-from .models import CmsMediaTransfer, IssueTask
+from .models import CmsMediaTransfer, IssueTask, UserConnection
 
 router = APIRouter()
 LABELS = {"wordpress": "WordPress", "ghost": "Ghost", "webflow": "Webflow",
@@ -58,12 +59,73 @@ def connection(m, project, platform):
     return credentials, dict(row.meta or {})
 
 
+# Ce que dit un contrôle refusé (30/11/2026) : un refus d'accès demande de reconnecter ; une panne
+# passagère du CMS ne remet pas la connexion en cause.
+ACCESS_LOST = {"acces_refuse", "autre_site"}
+CHECK_MESSAGES = {
+    "acces_refuse": "Votre CMS refuse désormais cet accès : mot de passe ou jeton révoqué, ou droits retirés. "
+                    "Déconnectez la publication, puis reconnectez-la avec un accès valide.",
+    "autre_site": "Cette connexion ne désigne plus le site de ce projet. Déconnectez la publication, "
+                  "puis reconnectez-la avec l’adresse du site.",
+    "injoignable": "Votre CMS n’a pas répondu. La connexion reste enregistrée ; réessayez dans quelques minutes.",
+    "limite": "Votre CMS limite les requêtes pour le moment. La connexion reste enregistrée ; "
+              "réessayez dans quelques minutes.",
+}
+
+
 def bound_transport(project, platform, credentials):
     transport = ContentTransport(platform, credentials, project_url=project.base_url)
     checked = transport.check()
     if not checked.get("verified"):
-        raise workflow.PublicationError("connection", "La connexion ne confirme pas l’accès au site de ce projet.")
+        reason = str(checked.get("reason") or "")
+        error = workflow.PublicationError(
+            "connection", CHECK_MESSAGES.get(reason, "La connexion ne confirme pas l’accès au site de ce projet."))
+        error.reason = reason
+        raise error
     return transport, checked
+
+
+def note_check(m, project, platform, *, verified, reason=""):
+    """Garde sur la connexion le résultat de son dernier contrôle (30/11/2026).
+
+    Constat de Codex le 28/11 : la démo WordPress avait été réinitialisée, son mot de passe
+    d'application ne valait plus, et l'écran affichait encore « Connexion vérifiée »."""
+    if not verified and reason not in ACCESS_LOST:
+        return
+    with m.DB.session() as db:
+        row = db.scalar(select(UserConnection).where(UserConnection.user_id == str(project.owner_user_id),
+                                                     UserConnection.key == connection_key(project, platform)))
+        if row is None:
+            return
+        meta = dict(row.meta or {})
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        if verified:
+            meta["verified_at"] = now
+            meta.pop("access_failed_at", None)
+            meta.pop("access_failed_reason", None)
+        else:
+            meta["access_failed_at"] = now
+            meta["access_failed_reason"] = reason
+        row.meta = meta
+        db.commit()
+
+
+def checked_transport(m, project, platform, credentials):
+    """`bound_transport`, dont le résultat reste sur la connexion pour l'écran."""
+    try:
+        transport, checked = bound_transport(project, platform, credentials)
+    except workflow.PublicationError as error:
+        note_check(m, project, platform, verified=False, reason=getattr(error, "reason", ""))
+        raise
+    note_check(m, project, platform, verified=True)
+    return transport, checked
+
+
+def _day(value):
+    try:
+        return datetime.fromisoformat(str(value)).strftime("%d/%m/%Y")
+    except ValueError:
+        return ""
 
 
 def connection_fingerprint(m, credentials):
@@ -169,6 +231,8 @@ def publication_home(request: Request, slug: str, platform: str = "wordpress", m
         "request": request, "project": project, "slug": slug, "platform": platform, "platforms": LABELS,
         "meta": meta, "versions": versions, "msg": msg, "err": err, "policy": policy(m, platform),
         "media_retry_snapshot": ",".join(retry_attempts),
+        "verified_on": _day(meta.get("verified_at")) if meta else "",
+        "failed_on": _day(meta.get("access_failed_at")) if meta else "",
     })
     response.headers["Cache-Control"] = "no-store"
     return response
@@ -196,7 +260,8 @@ async def publication_connect(request: Request, slug: str):
         _, checked = bound_transport(project, platform, credentials)
         m._upsert_user_connection(user_id=str(project.owner_user_id), key=connection_key(project, platform),
                                   value=json.dumps(credentials), meta={"provider": platform, "label": checked.get("label", ""),
-                                       "destinations": checked.get("destinations") or []})
+                                       "destinations": checked.get("destinations") or [],
+                                       "verified_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
         m._audit_log(request, action="cms_content.connect", status="ok", target_type="project", target_id=slug,
                      meta={"platform": platform})
     except (CmsError, AdapterError, workflow.PublicationError):
@@ -227,7 +292,7 @@ async def publication_prepare(request: Request, slug: str):
         require_enabled(m, platform)
         task_id, language = str(form.get("version") or "").split("|", 1)
         credentials, _ = connection(m, project, platform)
-        transport, checked = bound_transport(project, platform, credentials)
+        transport, checked = checked_transport(m, project, platform, credentials)
         destination = str(form.get("destination") or "")
         destinations = {str(d.get("id")): d for d in checked.get("destinations", [])}
         config = {"destination_label": LABELS[platform]}
@@ -323,7 +388,7 @@ def publication_execute(request: Request, slug: str, publication_id: str,
         row = workflow.load(m.DB, project_id=str(project.id), publication_id=publication_id)
         require_enabled(m, row.platform)
         credentials, _ = connection(m, project, row.platform)
-        transport, _ = bound_transport(project, row.platform, credentials)
+        transport, _ = checked_transport(m, project, row.platform, credentials)
         fp = connection_fingerprint(m, credentials)
         def resolve_image(name, content):
             return cms_media_workflow.image_url(m.DB, project_id=str(project.id), task_id=row.task_id, platform=row.platform,
@@ -355,7 +420,7 @@ def publication_refresh(request: Request, slug: str, publication_id: str, candid
         credentials, _ = connection(m, project, row.platform)
         if row.data["connection"] != connection_fingerprint(m, credentials):
             raise workflow.PublicationError("connection_changed", "La connexion a changé. Vérifiez le résultat directement dans votre CMS.")
-        transport, _ = bound_transport(project, row.platform, credentials)
+        transport, _ = checked_transport(m, project, row.platform, credentials)
         adapter = get_adapter(row.platform, transport=transport, config=row.data["config"])
         workflow.reconcile(m.DB, project_id=str(project.id), publication_id=publication_id, adapter=adapter,
                            candidate_id=candidate_id.strip() if isinstance(candidate_id, str) else "")
