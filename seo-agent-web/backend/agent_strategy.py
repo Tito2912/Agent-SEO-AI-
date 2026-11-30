@@ -9,6 +9,8 @@ from __future__ import annotations
 import hashlib
 import math
 import re
+import unicodedata
+from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from typing import Any
 from urllib.parse import quote, unquote, urljoin, urlsplit, urlunsplit
@@ -28,6 +30,13 @@ INDEXABILITY = frozenset({
 METADATA = frozenset({"missing_title", "empty_title", "missing_meta_description"})
 INACTIVE_DECISIONS = frozenset({"refused", "dismissed", "ignored", "done", "completed", "in_progress", "accepted"})
 _UTILITY = re.compile(r"(?:privacy|confidentialit|mentions|legal|cgu|cgv|cookie|connexion|login)", re.I)
+_INTENT_WORDS = {
+    "information": frozenset("comment pourquoi choisir guide tutoriel how why tutorial".split()),
+    "comparison": frozenset("comparatif comparaison comparer avis prix tarif tarifs comparison compare review reviews pricing versus vs".split()),
+    "action": frozenset("achat acheter commander devis reserver reservation buy order book booking quote".split()),
+}
+_INTENT_MARKERS = frozenset().union(*_INTENT_WORDS.values())
+_WORD = re.compile(r"[^\W_]+", re.UNICODE)
 
 
 def _number(value: Any) -> float | None:
@@ -95,6 +104,67 @@ def _suppressed(decisions: Any) -> set[str]:
             and row.get("status", row.get("state")) in INACTIVE_DECISIONS}
 
 
+def _fold(text: str) -> str:
+    normalized = unicodedata.normalize("NFKD", text.casefold())
+    return "".join(char for char in normalized if not unicodedata.combining(char))
+
+
+def _subject(text: str, terms: set[str] | None = None) -> tuple[str, set[str]]:
+    words = set(_WORD.findall(_fold(text)))
+    intents = [intent for intent, markers in _INTENT_WORDS.items() if words & markers]
+    if terms is None:
+        terms = competitors.page_terms({"title": text})
+    return (intents[0] if len(intents) == 1 else "",
+            {_fold(term) for term in terms} - _INTENT_MARKERS)
+
+
+def _same_subject(left: set[str], right: set[str]) -> bool:
+    shared = len(left & right)
+    # A more specific variant can add a term. Two searches that each add a
+    # different qualifier may describe different subjects.
+    return (bool(shared) and left == right) or (
+        shared >= 2 and shared == min(len(left), len(right)) and 3 * shared >= 2 * max(len(left), len(right))
+    )
+
+
+def _known_coverage(candidate: dict, existing: list[tuple[str, str, set[str]]], *, from_crawl: bool = False) -> bool:
+    topic_words = candidate["words"]
+    return any(
+        (not language or not candidate["language"] or language == candidate["language"])
+        and (not intent or not candidate["intent"] or intent == candidate["intent"])
+        and (_same_subject(words, topic_words)
+             or (from_crawl and len(words & topic_words) >= min(3, len(topic_words))
+                 and competitors.overlap(words, topic_words) >= 0.5))
+        for language, intent, words in existing
+    )
+
+
+def _related_queries(queries: list[tuple[str, float, str, set[str]]], query: str,
+                     intent: str, words: set[str]) -> list[str]:
+    matching = [(text, impressions) for text, impressions, other_intent, other_words in queries
+                if intent == other_intent and _same_subject(words, other_words)]
+    grouped = {_fold(query): query}
+    for text, _ in sorted(matching, key=lambda row: (-row[1], _fold(row[0]), row[0])):
+        grouped.setdefault(_fold(text), text)
+        if len(grouped) == 5:
+            break
+    return list(grouped.values())
+
+
+def _topic_groups(topics: list[dict]):
+    groups: list[list[dict]] = []
+    for topic in sorted(topics, key=lambda t: (-len(t["business_terms"]), t["key"], t["title"], t["url"])):
+        for group in groups:
+            first = group[0]
+            if (topic["intent"] == first["intent"] and topic["language"] == first["language"]
+                    and _same_subject(topic["words"], first["words"])):
+                group.append(topic)
+                break
+        else:
+            groups.append([topic])
+    return groups
+
+
 def recommend_actions(*, base_url: str, slug: str, report: Mapping | None = None,
                       query_rows: Iterable[dict] = (), competitor_topics: Iterable[dict] = (),
                       existing_pages: Iterable[dict] = (), business_context: Mapping | None = None,
@@ -122,6 +192,7 @@ def recommend_actions(*, base_url: str, slug: str, report: Mapping | None = None
     pages = [p for p in pages if project_url(p.get("url"), base_url)]
     own_urls = {project_url(p["url"], base_url) for p in pages}
     gsc = []
+    queries_by_page: dict[str, list[tuple[str, float, str, set[str]]]] = defaultdict(list)
     for row in _rows(query_rows):
         keys = row.get("keys") if isinstance(row.get("keys"), list) else []
         url = project_url(row.get("page") or (keys[1] if len(keys) > 1 else ""), base_url)
@@ -131,6 +202,10 @@ def recommend_actions(*, base_url: str, slug: str, report: Mapping | None = None
             continue
         row.update(page=url, impressions=impressions, clicks=clicks, position=position,
                    ctr=clicks / impressions if impressions else 0)
+        query = keywords.query_of(row)
+        if query and impressions > 0:
+            intent, words = _subject(query)
+            queries_by_page[url].append((query, impressions, intent, words))
         gsc.append(row)
         own_urls.add(url)
     observed_impressions = {}
@@ -190,15 +265,21 @@ def recommend_actions(*, base_url: str, slug: str, report: Mapping | None = None
                     "à évaluer", "Un noindex ou un blocage peut être intentionnel : confirmer le rôle de la page avant de le retirer.",
                     root + "/issues", (0, -observed_impressions.get(url, 0), url, str(issue_key)))
 
-    for opportunity in keywords.find_opportunities(gsc, limit=5000):
+    opportunities = keywords.find_opportunities(gsc, limit=5000)
+    selected_pages = set()
+    for opportunity in sorted(opportunities, key=lambda item: (-item["impressions"], item["query"])):
         url = opportunity["page"]
-        if _UTILITY.search(url):
+        if url in selected_pages or _UTILITY.search(url):
             continue
+        selected_pages.add(url)
         near = opportunity["kind"] == keywords.KIND_NEAR_PAGE_ONE
+        search = opportunity["query"]
+        intent, words = _subject(search)
         add("improve_existing", url, "Renforcer une page déjà visible" if near else "Examiner une page peu cliquée",
             "La page apparaît sur une recherche pertinente à examiner, avec une position moyenne entre 11 et 20." if near
             else "La page reçoit des impressions mais peu de clics sur cette recherche.",
-            {"source": "search_console", "query": opportunity["query"], "page_url": url,
+            {"source": "search_console", "query": search, "page_url": url, "intent": intent,
+             "related_queries": _related_queries(queries_by_page[url], search, intent, words),
              "clicks": opportunity["clicks"], "impressions": opportunity["impressions"],
              "ctr": opportunity["ctr"], "position": opportunity["position"],
              "signal": opportunity["kind"]},
@@ -208,8 +289,18 @@ def recommend_actions(*, base_url: str, slug: str, report: Mapping | None = None
     business_terms = competitors.page_terms({"title": " ".join(_text_values(context.get("activity"))
                                            + _text_values(context.get("services")) + _text_values(context.get("topics")))})
     excluded_terms = competitors.page_terms({"title": " ".join(_text_values(context.get("excluded_topics")))})
-    own_terms = [(p, competitors.page_terms(p)) for p in pages]
-    topics_seen = []
+    known_languages = {project_url(p["url"], base_url): competitors.page_language(p) for p in pages}
+    crawled_topics, observed_searches = [], []
+    for page in pages:
+        headings = " ".join(_text_values(page.get("title")) + _text_values(page.get("h1")))
+        if not page.get("error") and page.get("status_code") in (None, 200):
+            crawled_topics.append((competitors.page_language(page), *_subject(headings, competitors.page_terms(page))))
+    for url, queries in queries_by_page.items():
+        if not _UTILITY.search(url):
+            language = known_languages.get(url) or competitors.page_language({"url": url})
+            observed_searches.extend((language, intent, words) for _, _, intent, words in queries)
+
+    eligible_topics = []
     for topic in _rows(competitor_topics):
         if topic.get("covered") is not False or not business_terms:
             continue
@@ -221,22 +312,29 @@ def recommend_actions(*, base_url: str, slug: str, report: Mapping | None = None
         matched = terms & business_terms
         if not title or len(matched) < 2 or terms & excluded_terms:
             continue
-        # A competitor comparison may be stale or partial. Recheck observed own pages
-        # and previously selected topic vocabulary before commissioning more work.
-        if any(len(terms & t) >= min(3, len(terms)) and competitors.overlap(terms, t) >= 0.5
-               for _, t in own_terms if t):
+        url = project_url(topic.get("competitor_url"), topic.get("competitor_url"))
+        intent, words = _subject(title, terms)
+        language = competitors.page_language({"lang": topic.get("competitor_language"), "url": url})
+        eligible_topics.append({"key": " ".join(sorted(terms)), "title": title, "url": url,
+                                "intent": intent, "words": words, "language": language,
+                                "business_terms": sorted(matched)})
+
+    for group in _topic_groups(eligible_topics):
+        # A persisted decision may refer to any former representative of this subject.
+        if any(_identity("new_content", t["key"]) in suppressed
+               or _known_coverage(t, crawled_topics, from_crawl=True)
+               or _known_coverage(t, observed_searches)
+               for t in group):
             continue
-        if any(competitors.overlap(terms, t) >= 0.6 and len(terms & t) >= 2 for t in topics_seen):
-            continue
-        normalized = " ".join(sorted(terms))
-        topics_seen.append(terms)
-        add("new_content", normalized, "Évaluer un nouveau contenu utile à votre activité",
-            "Un sujet observé chez un concurrent correspond à votre activité déclarée et n’a pas été repéré dans les pages analysées.",
-            {"source": "competitor_crawl", "topic": title, "business_terms": sorted(matched),
-             "competitor_url": project_url(topic.get("competitor_url"), topic.get("competitor_url")),
+        topic = group[0]
+        titles = list(dict.fromkeys(t["title"] for t in group))
+        add("new_content", topic["key"], "Évaluer un nouveau contenu utile à votre activité",
+            "Un sujet observé chez un concurrent correspond à votre activité déclarée et pourrait compléter les pages repérées dans les données du site.",
+            {"source": "competitor_crawl", "topic": topic["title"], "related_topics": titles[:5],
+             "intent": topic["intent"], "business_terms": topic["business_terms"], "competitor_url": topic["url"],
              "gsc_available": bool(gsc)},
             "important", "L’analyse est un échantillon : vérifier l’absence de page équivalente et la demande avant de rédiger. Aucun volume de recherche n’est déduit.",
-            root + "/content", (3, -len(matched), normalized, ""))
+            root + "/content", (3, -len(topic["business_terms"]), topic["key"], ""))
 
     candidates.sort(key=lambda item: item[0])
     selected, destinations = [], set()

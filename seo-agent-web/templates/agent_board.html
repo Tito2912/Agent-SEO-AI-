@@ -11,6 +11,15 @@
     <h3>{{ tr(action.title) }}</h3>
     {% if action.page_url %}<p class="muted" style="overflow-wrap:anywhere">{{ action.page_url }}</p>{% endif %}
     <p>{{ tr(action.reason) }}</p>
+    {% if action.evidence.related_queries or action.evidence.related_topics %}
+    {% set intents = {"information": "Recherche d’information", "comparison": "Comparaison avant décision", "action": "Achat ou prise de contact"} %}
+    <p class="muted small">{{ tr("Intention de recherche estimée") }} · {{ tr(intents.get(action.evidence.intent, "Intention à vérifier")) }}</p>
+    {% if action.evidence.related_queries %}
+    <p class="muted small" style="overflow-wrap:anywhere">{{ tr("Requêtes observées dans Search Console") }} · {{ action.evidence.related_queries | join(' · ') }}</p>
+    {% else %}
+    <p class="muted small" style="overflow-wrap:anywhere">{{ tr("Sujets observés chez les concurrents") }} · {{ action.evidence.related_topics | join(' · ') }}</p>
+    {% endif %}
+    {% endif %}
     {% if action.uncertainty %}<p class="muted small">{{ tr(action.uncertainty) }}</p>{% endif %}
     <div class="actions"><a class="btn primary" href="{{ action.next_href }}">{{ tr("Préparer cette action") }}</a>
       <form method="post" action="/projects/{{ slug }}/agent/decision"><input type="hidden" name="_csrf" value="{{ request.state.csrf_token or '' }}"><input type="hidden" name="action_key" value="{{ action.action_key }}"><input type="hidden" name="state" value="dismissed"><button class="btn">{{ tr("Écarter cette proposition") }}</button></form>

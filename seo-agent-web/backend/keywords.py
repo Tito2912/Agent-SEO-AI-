@@ -64,7 +64,7 @@ def _num(value: Any, default: float = 0.0) -> float:
     return out if out == out else default  # NaN guard: GSC has returned them
 
 
-def _query_of(row: dict[str, Any]) -> str:
+def query_of(row: dict[str, Any]) -> str:
     for field in _QUERY_FIELDS:
         value = row.get(field)
         if isinstance(value, list):  # the raw API shape is {"keys": ["ma requête"]}
@@ -108,7 +108,7 @@ def find_opportunities(
     out: list[dict[str, Any]] = []
 
     for row in rows:
-        query = _query_of(row)
+        query = query_of(row)
         impressions = _num(row.get("impressions"))
         if not query or impressions < min_impressions:
             continue
