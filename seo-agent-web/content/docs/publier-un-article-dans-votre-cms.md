@@ -1,11 +1,11 @@
 ---
 title: "Publier un article dans votre CMS"
-meta_title: "Publier un article dans votre CMS (WordPress, Ghost, Wix)"
-description: "Envoyer un article rédigé dans Noyaru vers votre CMS en brouillon, le relire, puis le publier après une confirmation séparée ; ce que fait chaque CMS et comment vérifier le résultat."
+meta_title: "Publier dans votre CMS — documentation {{app_name}}"
+description: "Publiez un article Noyaru dans WordPress, Ghost, Webflow, Wix Blog ou PrestaShop. Le brouillon et la publication se valident séparément."
 kind: "Documentation"
 section: "Aller plus loin"
 order: 45
-updated_at: "2026-11-23"
+updated_at: "2026-11-30"
 audience: "Pro et Business"
 keywords: ["publier un article", "WordPress", "Ghost", "Webflow", "Wix Blog", "PrestaShop", "brouillon", "CMS"]
 app_href: "/"
@@ -23,13 +23,12 @@ faq:
     answer: "Elle ne le prouve pas. Une nouvelle analyse doit confirmer que la page est accessible et indexable ; la mesure du résultat se lit ensuite dans la performance."
 ---
 
-Un article rédigé dans {{app_name}} peut partir directement dans votre CMS, sans copier-coller :
-vous relisez son aperçu, il est enregistré **en brouillon**, puis vous le publiez par une
-**confirmation séparée**. Rien n'est écrit sur votre site avant vos deux validations.
+Les plans **Pro et Business** incluent la rédaction et la publication dans les CMS compatibles.
+Relisez l’aperçu de l’article avant de confirmer l’enregistrement **en brouillon**, puis confirmez
+sa **publication** séparément. Chaque langue rédigée utilise une unité du quota d’articles.
+L’enregistrement du brouillon et la publication ne décomptent aucune unité supplémentaire.
 
-Cette connexion est disponible en pilote. Elle sert aux articles rédigés dans {{app_name}} ;
-la rédaction elle-même est décrite dans
-[Rédiger un article et préparer sa publication](/docs/rediger-du-contenu).
+→ [Rédiger un article et préparer sa publication](/docs/rediger-du-contenu)
 
 ## Ce que fait chaque CMS
 
@@ -38,11 +37,12 @@ la rédaction elle-même est décrite dans
 | WordPress | un **article** (statut brouillon, puis publié) | l'adresse HTTPS du site, un identifiant et un **mot de passe d'application** dont le compte peut modifier et publier des articles ; Yoast n'est pas nécessaire |
 | Ghost | un **article** (brouillon, puis publié) ; aucune newsletter n'est envoyée | l'adresse HTTPS du site et la **clé Admin API** d'une intégration personnalisée |
 | Webflow | un **élément d'une collection** de votre choix, en brouillon puis publié | l'identifiant du site, un jeton de l'intégration, la collection de destination et son champ de **texte riche** |
-| Wix | un **brouillon d'article de blog**, puis sa publication | l'identifiant du site, une clé API, et l'identifiant du **membre auteur** dans Wix |
+| Wix Blog | un **article de blog**, en brouillon puis publié | l'identifiant du site, une clé API avec la permission de gérer le blog et l'identifiant du **membre auteur** |
 | PrestaShop | une **page CMS** (pas un article de blog), inactive tant qu'elle n'est pas publiée | l'adresse HTTPS de la boutique, une clé du service web, le numéro de langue et de boutique |
 
-Les blogs fournis par une extension PrestaShop demandent une intégration propre à cette
-extension : ce parcours crée une page CMS, rien d'autre.
+Dans PrestaShop, créez d’abord la page dans la langue principale de la boutique. Vous pourrez
+gérer ses traductions dans PrestaShop. Pour un blog fourni par une extension, utilisez le
+parcours de publication de cette extension.
 
 La clé que vous saisissez est chiffrée et n'est jamais réaffichée. Utilisez une clé créée pour
 cet usage : les droits de modification des métadonnées seuls ne suffisent pas.

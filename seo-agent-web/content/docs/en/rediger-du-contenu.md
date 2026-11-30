@@ -1,15 +1,15 @@
 ---
 title: "Write an article and prepare it for publishing"
 meta_title: "SEO content writing — {{app_name}} documentation"
-description: "Write an article to review in HTML and Markdown or prepare a GitHub proposal; understand per-language quotas and the publishing steps."
+description: "Write an article to review in HTML and Markdown, then publish it to your CMS or prepare a GitHub proposal."
 kind: "Documentation"
 section: "Going further"
 order: 44
-updated_at: "2026-11-02"
+updated_at: "2026-11-30"
 audience: "Pro and Business"
 keywords: ["AI writing", "SEO content", "new page", "pull request", "automatic mode"]
 app_href: "/"
-related: ["analyser-les-concurrents", "connecter-github", "verifier-une-correction", "plans-et-quotas"]
+related: ["analyser-les-concurrents", "connecter-github", "verifier-une-correction", "plans-et-quotas", "publier-un-article-dans-votre-cms"]
 faq:
   - question: "Why is there no preview before the pull request?"
     answer: "Because the pull request IS the preview. It opens as a draft: you read the full diff, your repository's build gives its verdict, and nothing is published until you merge. A separate preview would either charge you for a discarded draft, or let pages be generated for free in a loop."
@@ -21,7 +21,7 @@ faq:
     answer: "It refuses and tells you so. Creating a folder structure on your site based on a guess is worse than admitting it doesn't know. It needs at least one existing page in the same section to transpose its convention from."
 ---
 
-{{app_name}} prepares a text for you to review, based on a topic and an existing section. Choose **Content only** to get Markdown and HTML that you publish yourself, or a **draft GitHub proposal** if the site's code is connected.
+{{app_name}} prepares a draft for you to review based on your topic. Choose **Content only** to get Markdown and HTML and publish to your CMS, or a **draft GitHub proposal** if the site's code is connected.
 
 ## Where to find the screen
 
@@ -29,9 +29,11 @@ faq:
 
 ## Write a page by hand
 
-Choose the destination, the **topic**, its **section**, then the length, tone and languages if needed. The summary shows the number of versions and what they cost.
+Choose the destination, the **topic**, then the **section** if one is offered. Set the length, tone and languages if needed. The summary shows the number of versions and what they cost.
 
-In **Content only** mode, review the isolated preview or the Markdown text, then copy or download the version you want. Copying does not publish the article: paste it into your CMS afterward and check the live page.
+In **Content only** mode, review the preview or the Markdown. For WordPress, Ghost, Webflow, Wix Blog and PrestaShop, use **Publish to my CMS** to confirm the draft and then publication. You can also copy or download the text and publish it yourself.
+
+→ [Publish an article to your CMS](/docs/publier-un-article-dans-votre-cms)
 
 In both modes, the text is reviewed so that it **reads like the work of a practitioner**: the stock phrases of AI models ("in today's fast-paced world", "it's important to note", the conclusion that sums up what you just read) are spotted and their paragraphs rewritten, without touching links, images or figures. What remains — overly regular sentences, lists everywhere — is flagged in the review notes. This is quality work, not a promise to escape AI detectors, which are often wrong; Google judges how useful a page is, not how it was written.
 
@@ -140,12 +142,13 @@ A generous cap would turn this feature into a way to harm the very site it is me
 
 ## What this page does not do
 
-- **Manual** writing publishes nothing: you copy the content into your CMS, or review the draft GitHub proposal before it is merged. **Automatic** writing follows the explicit publishing setting described above.
+- With **manual** writing, you confirm publication in the CMS or review the draft GitHub proposal before merging it. **Automatic** writing follows the explicit publishing setting described above.
 - It does **not check facts**. Figures, names, dates, prices and sales promises must
   be checked before merging. The text is plausible; it is not verified.
-- It does not write the **first** page of a section. Without a sibling page, your
-  site's convention for that section does not exist yet, and the agent holds back rather than inventing one.
+- **GitHub proposals** and **automatic** writing rely on an existing page in the section.
+  If the site analysis finds no sections, **Content only** mode can prepare a first draft
+  from your topic.
 
-Once the page is merged, [checking that a fix actually worked](/docs/verifier-une-correction)
+Once the page is published, [checking that a fix actually worked](/docs/verifier-une-correction)
 applies to it just as it does to everything else: the next crawl tells you whether it is really live,
 indexable and linked.

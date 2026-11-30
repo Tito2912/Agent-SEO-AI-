@@ -5,11 +5,11 @@ description: "What each {{app_name}} plan includes: projects, crawled pages, AI 
 kind: "Reference"
 section: "Account and billing"
 order: 50
-updated_at: "2026-11-04"
+updated_at: "2026-11-30"
 audience: "All plans"
 keywords: ["pricing", "quotas", "limits", "subscription"]
 app_href: "/billing"
-related: ["corrections-automatiques", "lancer-un-crawl", "rediger-du-contenu", "comptes-d-equipe"]
+related: ["corrections-automatiques", "lancer-un-crawl", "rediger-du-contenu", "comptes-d-equipe", "publier-un-article-dans-votre-cms"]
 faq:
   - question: "How is an AI fix counted?"
     answer: "One file written by the model equals one unit — in a connected CMS, one title or meta description written for a page. A pull request that modifies a single template and fixes 300 URLs therefore costs one unit: the quota measures the model's work, not the number of rows in the report."
@@ -69,13 +69,12 @@ Solo plan up. The limits actually available are shown in the table above.
 
 ### Written articles — a separate counter
 
-**One unit = one page written**, regardless of its size and the number of
-files touched: the section index modified along the way so that the page is not an orphan
-is not a second article.
+**One unit is one written language version**, regardless of length. Updating its section
+index is part of the same unit.
 
-This counter is **separate from the fixes counter**, deliberately. An article has no common
-measure with a title rewrite, and mixing them would make both quotas unreadable:
-publishing two pages should not take away your fixes for the month.
+The article quota is **separate from the fixes quota**. The **Pro and Business** plans include
+saving a draft and publishing it to a [compatible CMS](/docs/publier-un-article-dans-votre-cms).
+Each step requires your confirmation and uses no additional units.
 
 The caps are deliberately low. Google's spam policy targets content produced
 at scale for ranking, however it is produced — a generous cap

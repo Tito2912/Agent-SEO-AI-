@@ -5,11 +5,11 @@ description: "Ce que chaque plan {{app_name}} inclut : projets, pages crawlées,
 kind: "Référence"
 section: "Compte et facturation"
 order: 50
-updated_at: "2026-11-04"
+updated_at: "2026-11-30"
 audience: "Tous les plans"
 keywords: ["tarifs", "quotas", "limites", "abonnement"]
 app_href: "/billing"
-related: ["corrections-automatiques", "lancer-un-crawl", "rediger-du-contenu", "comptes-d-equipe"]
+related: ["corrections-automatiques", "lancer-un-crawl", "rediger-du-contenu", "comptes-d-equipe", "publier-un-article-dans-votre-cms"]
 faq:
   - question: "Comment se compte une correction IA ?"
     answer: "Un fichier écrit par le modèle égale une unité — dans un CMS connecté, un titre ou une méta-description rédigé pour une page. Une pull request qui modifie un seul gabarit et règle 300 URLs coûte donc une unité : le quota mesure le travail du modèle, pas le nombre de lignes du rapport."
@@ -69,13 +69,12 @@ Solo. Les limites réellement disponibles figurent dans le tableau ci-dessus.
 
 ### Articles rédigés — un compteur à part
 
-**Une unité = une page écrite**, quelle que soit sa taille et quel que soit le nombre de
-fichiers touchés : l'index de section modifié au passage pour que la page ne soit pas orpheline
-n'est pas un second article.
+**Une unité correspond à une version rédigée dans une langue**, quelle que soit sa taille.
+La mise à jour de l’index de sa rubrique fait partie de la même unité.
 
-Ce compteur est **séparé de celui des corrections**, délibérément. Un article n'a pas de commune
-mesure avec une réécriture de titre, et les mélanger rendrait les deux quotas illisibles :
-publier deux pages ne doit pas vous priver de vos corrections du mois.
+Le quota d’articles est **séparé du quota de corrections**. Les plans **Pro et Business** incluent
+l’enregistrement d’un brouillon et sa publication dans un [CMS compatible](/docs/publier-un-article-dans-votre-cms).
+Ces deux étapes demandent chacune votre confirmation et ne consomment aucune unité supplémentaire.
 
 Les plafonds sont volontairement bas. La politique anti-spam de Google vise le contenu produit
 en masse pour le classement, quelle que soit la façon dont il est produit — un plafond généreux

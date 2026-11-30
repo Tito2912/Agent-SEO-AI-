@@ -1,11 +1,11 @@
 ---
 title: "Publish an article to your CMS"
-meta_title: "Publish an article to your CMS (WordPress, Ghost, Wix)"
-description: "Send an article written in Noyaru to your CMS as a draft, review it, then publish it after a separate confirmation; what each CMS does and how to verify it."
+meta_title: "Publish to your CMS — {{app_name}} documentation"
+description: "Publish a Noyaru article to WordPress, Ghost, Webflow, Wix Blog or PrestaShop. Confirm the draft and publication separately."
 kind: "Documentation"
 section: "Going further"
 order: 45
-updated_at: "2026-11-23"
+updated_at: "2026-11-30"
 audience: "Pro and Business"
 keywords: ["publish an article", "WordPress", "Ghost", "Webflow", "Wix Blog", "PrestaShop", "draft", "CMS"]
 app_href: "/"
@@ -23,12 +23,12 @@ faq:
     answer: "It doesn't prove it. A new analysis must still confirm that the page is accessible and indexable; the result is then measured in the performance screen."
 ---
 
-An article written in {{app_name}} can go straight to your CMS, with no copy and paste: you review
-its preview, it is saved **as a draft**, then you publish it with a **separate confirmation**.
-Nothing is written to your site before both of your approvals.
+The **Pro and Business** plans include writing and publishing to compatible CMSs. Review the
+article preview before confirming that it should be **saved as a draft**, then confirm
+**publication** separately. Each language you write uses one unit of your article quota.
+Saving the draft and publishing it use no additional units.
 
-This connection is available as a pilot. It is for articles written in {{app_name}}; writing itself
-is described in [Write an article and prepare its publication](/docs/rediger-du-contenu).
+→ [Write an article and prepare it for publication](/docs/rediger-du-contenu)
 
 ## What each CMS does
 
@@ -37,11 +37,12 @@ is described in [Write an article and prepare its publication](/docs/rediger-du-
 | WordPress | a **post** (draft status, then published) | the site's HTTPS address, a username and an **application password** whose account can edit and publish posts; Yoast is not required |
 | Ghost | a **post** (draft, then published); no newsletter is sent | the site's HTTPS address and the **Admin API key** of a custom integration |
 | Webflow | an **item in a collection** of your choice, as a draft then published | the site ID, an integration token, the destination collection and its **rich text** field |
-| Wix | a **blog draft post**, then its publication | the site ID, an API key, and the ID of the **author member** in Wix |
+| Wix Blog | a **blog post**, as a draft then published | the site ID, an API key with the Manage Blog permission and the **author member** ID |
 | PrestaShop | a **CMS page** (not a blog post), inactive until published | the shop's HTTPS address, a web service key, the language and shop numbers |
 
-Blogs provided by a PrestaShop module need an integration specific to that module: this flow
-creates a CMS page, nothing else.
+In PrestaShop, first create the page in the shop’s primary language. You can manage its
+translations in PrestaShop. For a blog provided by a module, use that module’s own
+publishing workflow.
 
 The key you enter is encrypted and never shown again. Use a key created for this purpose:
 metadata-editing rights alone are not enough.
