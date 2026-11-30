@@ -1,0 +1,58 @@
+{% macro intent_label(value) -%}
+  {% set labels = {
+    "information": "Recherche d’information",
+    "comparison": "Comparaison avant décision",
+    "action": "Achat ou prise de contact",
+    "mixed": "Résultats partagés"
+  } %}
+  {{ tr(labels.get(value, "Intention à vérifier")) }}
+{%- endmacro %}
+
+{% macro intent_review(item, review) %}
+  {% if review %}
+  <p class="small"><strong>{{ tr("Intention observée") }}</strong> · {{ intent_label(review.intent) }} · <time datetime="{{ review.date }}">{{ review.date }}</time>
+    {% if item.estimated_intent and item.estimated_intent != review.intent %}<span>· {{ tr("Écart à examiner") }}</span>{% endif %}
+  </p>
+  <ul class="small">
+    {% for link in review.sources %}<li style="overflow-wrap:anywhere"><a href="{{ link }}" target="_blank" rel="noopener noreferrer">{{ link }}</a></li>{% endfor %}
+  </ul>
+  {% endif %}
+  <details>
+    <summary>{{ tr("Modifier la vérification" if review else "Vérifier l’intention dans les résultats") }}</summary>
+    <p class="small">{{ tr("Recherchez ce sujet dans Google, puis notez l’intention que les résultats montrent.") }} <a href="https://www.google.com/" target="_blank" rel="noopener noreferrer">{{ tr("Ouvrir Google") }}</a></p>
+    <form method="post" action="/projects/{{ slug }}/agent/editorial" class="cms-form">
+      <input type="hidden" name="_csrf" value="{{ request.state.csrf_token or '' }}">
+      <input type="hidden" name="action_key" value="{{ item.key }}">
+      <input type="hidden" name="subject_token" value="{{ item.subject_token }}">
+      <input type="hidden" name="operation" value="review">
+      <label>{{ tr("Intention observée") }}
+        <select name="observed_intent" required>
+          <option value="">{{ tr("Choisir une intention") }}</option>
+          {% for intent in ("information", "comparison", "action", "mixed") %}
+          <option value="{{ intent }}"{% if review and review.intent == intent %} selected{% endif %}>{{ intent_label(intent) }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>{{ tr("De un à trois liens de résultats publics, un par ligne") }}
+        <textarea name="source_urls" rows="3" maxlength="6146" required>{{ review.sources | join('\n') if review else '' }}</textarea>
+      </label>
+      <button class="btn" type="submit">{{ tr("Enregistrer l’intention observée") }}</button>
+    </form>
+  </details>
+{% endmacro %}
+
+{% macro schedule_action(item, planned_date="") %}
+  <details>
+    <summary>{{ tr("Modifier la date" if planned_date else "Ajouter au calendrier éditorial") }}</summary>
+    <form method="post" action="/projects/{{ slug }}/agent/editorial" class="cms-form">
+      <input type="hidden" name="_csrf" value="{{ request.state.csrf_token or '' }}">
+      <input type="hidden" name="action_key" value="{{ item.key }}">
+      <input type="hidden" name="subject_token" value="{{ item.subject_token }}">
+      <label>{{ tr("Date prévue") }}<input type="date" name="planned_date" value="{{ planned_date }}" required></label>
+      <div class="actions">
+        <button class="btn" type="submit" name="operation" value="schedule">{{ tr("Enregistrer la date" if planned_date else "Planifier l’action") }}</button>
+        {% if planned_date %}<button class="btn" type="submit" name="operation" value="unschedule" formnovalidate>{{ tr("Retirer du calendrier") }}</button>{% endif %}
+      </div>
+    </form>
+  </details>
+{% endmacro %}

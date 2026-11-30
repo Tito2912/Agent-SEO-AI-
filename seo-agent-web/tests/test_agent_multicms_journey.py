@@ -94,8 +94,118 @@ def test_agent_board_shows_source_topics_and_uncertainty_for_an_article(journey,
     monkeypatch.setattr(m, "_competitor_rows", lambda *args, **kw: [competitor])
     response = journey["client"].get(f'/projects/{journey["slug"]}/agent?lang=en')
     assert response.status_code == 200
-    assert response.context["actions"][0]["kind"] == "new_content"
+    action = response.context["actions"][0]
+    assert action["kind"] == "new_content"
     assert all(text in response.text for text in [title, "Topics observed on competitor sites", "Intent to verify"])
+    scheduled = post_editorial(journey, action, operation="schedule", planned_date="2027-03-17")
+    assert "msg=" in scheduled.headers["location"]
+    page = journey["client"].get(f'/projects/{journey["slug"]}/agent')
+    [item] = page.context["calendar"]
+    assert (item["subject"], item["kind"], item["page_url"]) == (title, "new_content", "")
+
+
+def editorial_actions(journey, *queries):
+    rows = [{"query": topic, "page": page_url, "impressions": 700 - index, "clicks": 1, "position": 13}
+            for index, (topic, page_url) in enumerate(queries)]
+    with m.DB.session() as db:
+        project = db.get(Project, journey["project_id"])
+        project.settings = {**(project.settings or {}), "agent": {"query_rows": rows}}
+        db.commit()
+    return journey["client"].get(f'/projects/{journey["slug"]}/agent').context["actions"]
+
+
+def post_editorial(journey, action, **body):
+    form = {"action_key": action["action_key"], "subject_token": action["editorial"]["subject_token"], **body}
+    return post(journey, "agent/editorial", **form)
+
+
+def test_intent_review_and_calendar_work_together_without_a_remote_search_or_publication(journey, monkeypatch):
+    subject = "Comment régler les freins vélo"
+    [action] = editorial_actions(journey, (subject, first.URL))
+    key = action["action_key"]
+    monkeypatch.setattr(m, "_chercher_google", lambda *args: pytest.fail("No automatic Google lookup"))
+    monkeypatch.setattr(m, "_fetch_gsc_live_items", lambda **kw: pytest.fail("Do not refresh customer search data"))
+    links = ["https://examples.invalid/comparatif", "https://samples.invalid/guide"]
+    result = post_editorial(journey, action, operation="review", observed_intent="comparison", source_urls="\n".join(links))
+    assert result.status_code == 303 and "msg=" in result.headers["location"]
+    result = post_editorial(journey, action, operation="schedule", planned_date="2027-02-12")
+    assert result.status_code == 303 and "msg=" in result.headers["location"]
+    result = post_editorial(journey, action, operation="schedule", planned_date="2027-02-15")
+    assert result.status_code == 303 and "msg=" in result.headers["location"]
+    page = journey["client"].get(f'/projects/{journey["slug"]}/agent?lang=en')
+    assert all(text in page.text for text in ["Editorial calendar", "Observed intent", "Difference to review",
+                                             "https://www.google.com/"])
+    assert all(key != item["action_key"] for item in page.context["actions"])
+    [item] = page.context["calendar"]
+    assert (item["date"], item["subject"], item["page_url"]) == ("2027-02-15", subject, first.URL)
+    assert item["review"]["intent"] == "comparison" and item["review"]["sources"] == links
+
+    result = post_editorial(journey, action, operation="unschedule")
+    assert result.status_code == 303 and "msg=" in result.headers["location"]
+    page = journey["client"].get(f'/projects/{journey["slug"]}/agent?lang=fr')
+    assert not page.context["calendar"]
+    assert page.context["actions"][0]["review"]["sources"] == links
+    with m.DB.session() as db:
+        assert not list(db.scalars(select(IssueTask).where(IssueTask.project_id == journey["project_id"])))
+        assert not list(db.scalars(select(CmsPublication).where(CmsPublication.project_id == journey["project_id"])))
+
+
+def test_calendar_orders_dates_and_retains_scheduled_actions_when_source_suggestions_change(journey):
+    second_url = first.URL.rstrip("/") + "/guide"
+    first_action, second_action = editorial_actions(journey, ("Comment régler les freins vélo", first.URL),
+                                                   ("Comparer des freins vélo", second_url))
+    for action, value in [(first_action, "2027-04-20"), (second_action, "2027-03-08")]:
+        result = post_editorial(journey, action, operation="schedule", planned_date=value)
+        assert "msg=" in result.headers["location"]
+    editorial_actions(journey)
+    page = journey["client"].get(f'/projects/{journey["slug"]}/agent')
+    assert [entry["key"] for entry in page.context["calendar"]] == [
+        second_action["action_key"], first_action["action_key"]]
+    assert [entry["date"] for entry in page.context["calendar"]] == ["2027-03-08", "2027-04-20"]
+
+
+def test_stale_and_invalid_editorial_actions_do_not_create_rows(journey):
+    [action] = editorial_actions(journey, ("Comment régler les freins vélo", first.URL))
+    for body in [
+        {"operation": "review", "observed_intent": "information", "source_urls": "javascript:alert(1)"},
+        {"operation": "review", "observed_intent": "information",
+         "source_urls": "https://user:password@example.invalid/page"},
+        {"operation": "review", "observed_intent": "information", "source_urls": "https://example.invalid:abc/page"},
+        {"operation": "review", "observed_intent": "unsupported", "source_urls": "https://example.invalid/page"},
+        {"operation": "schedule", "planned_date": "2027-02-30"},
+        {"operation": "schedule", "action_key": "f" * 32, "planned_date": "2027-03-01"},
+    ]:
+        result = post_editorial(journey, action, **body)
+        assert result.status_code == 303 and "err=" in result.headers["location"]
+    with m.DB.session() as db:
+        assert not list(db.scalars(select(AgentPageEvent).where(AgentPageEvent.project_id == journey["project_id"])))
+
+
+def test_a_different_query_for_the_same_page_does_not_inherit_the_old_intent_review(journey):
+    [old] = editorial_actions(journey, ("Comment régler les freins vélo", first.URL))
+    result = post_editorial(journey, old, operation="review",
+                            observed_intent="information", source_urls="https://example.invalid/wheels")
+    assert "msg=" in result.headers["location"]
+    [new] = editorial_actions(journey, ("Acheter des pneus vélo", first.URL))
+    assert new["action_key"] == old["action_key"] and new["review"] is None
+    result = post_editorial(journey, old, operation="review",
+                            observed_intent="information", source_urls="https://example.invalid/guide")
+    assert "err=" in result.headers["location"]
+    result = post_editorial(journey, old, operation="schedule", planned_date="2027-02-12")
+    assert "err=" in result.headers["location"]
+
+
+def test_another_account_cannot_write_to_an_editorial_calendar(journey):
+    [action] = editorial_actions(journey, ("Comment régler les freins vélo", first.URL))
+    stranger = journey["stranger"]
+    stranger.get("/")
+    result = stranger.post(f'/projects/{journey["slug"]}/agent/editorial', data={
+        "action_key": action["action_key"], "subject_token": action["editorial"]["subject_token"],
+        "operation": "schedule", "planned_date": "2027-02-12",
+    }, headers={m._CSRF_HEADER_NAME: stranger.cookies[m._CSRF_COOKIE_NAME]}, follow_redirects=False)
+    assert result.status_code == 404
+    with m.DB.session() as db:
+        assert not list(db.scalars(select(AgentPageEvent).where(AgentPageEvent.project_id == journey["project_id"])))
 
 
 def test_a_direct_github_content_request_cannot_bypass_the_new_checkbox(journey, monkeypatch):

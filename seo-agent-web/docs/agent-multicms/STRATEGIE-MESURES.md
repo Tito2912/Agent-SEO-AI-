@@ -95,6 +95,20 @@ page repose sur les impressions et la position de la requête principale.
 Chaque formulation conserve son propre décompte. Les décisions sur les
 propositions existantes sont conservées.
 
+### Vérification des résultats et calendrier éditorial
+
+Depuis une proposition d’article ou d’amélioration de page, consultez les
+résultats Google du sujet, puis enregistrez l’intention observée et un à trois
+liens publics. Une date de vérification accompagne les liens. L’écran signale
+l’écart éventuel avec l’intention estimée. La vérification correspond à une
+observation manuelle des résultats à cette date.
+
+Choisissez ensuite une date pour placer l’action dans le calendrier. Les actions
+retenues s’affichent dans l’ordre des dates et libèrent une place dans le plan.
+Vous pouvez déplacer une action, conserver sa vérification ou la retirer du
+calendrier. L’exécution et la publication passent par les parcours de contenu
+existants.
+
 ## Mesures par page et périodes comparables
 
 `backend.agent_results.summarise_period(period, page_url=...)` normalise une
