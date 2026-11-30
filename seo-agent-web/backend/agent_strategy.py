@@ -165,6 +165,19 @@ def _topic_groups(topics: list[dict]):
     return groups
 
 
+def _ranked_actions(candidates: list, limit: int) -> list[dict[str, Any]]:
+    selected, destinations = [], set()
+    for _, action in sorted(candidates, key=lambda item: item[0]):
+        destination = action["page_url"] or action["action_key"]
+        if destination in destinations:
+            continue
+        destinations.add(destination)
+        selected.append(action)
+        if len(selected) == limit:
+            break
+    return selected
+
+
 def recommend_actions(*, base_url: str, slug: str, report: Mapping | None = None,
                       query_rows: Iterable[dict] = (), competitor_topics: Iterable[dict] = (),
                       existing_pages: Iterable[dict] = (), business_context: Mapping | None = None,
@@ -286,20 +299,13 @@ def recommend_actions(*, base_url: str, slug: str, report: Mapping | None = None
             "moyen", "L’intention, la concurrence et la présentation des résultats sont à vérifier ; le signal ne prouve pas que le titre est en cause.",
             root + "/keywords/opportunities", (1, -opportunity["impressions"], url, opportunity["query"]))
 
+    first_actions = _ranked_actions(candidates, limit)
+    if len(first_actions) == limit:
+        return first_actions
+
     business_terms = competitors.page_terms({"title": " ".join(_text_values(context.get("activity"))
                                            + _text_values(context.get("services")) + _text_values(context.get("topics")))})
     excluded_terms = competitors.page_terms({"title": " ".join(_text_values(context.get("excluded_topics")))})
-    known_languages = {project_url(p["url"], base_url): competitors.page_language(p) for p in pages}
-    crawled_topics, observed_searches = [], []
-    for page in pages:
-        headings = " ".join(_text_values(page.get("title")) + _text_values(page.get("h1")))
-        if not page.get("error") and page.get("status_code") in (None, 200):
-            crawled_topics.append((competitors.page_language(page), *_subject(headings, competitors.page_terms(page))))
-    for url, queries in queries_by_page.items():
-        if not _UTILITY.search(url):
-            language = known_languages.get(url) or competitors.page_language({"url": url})
-            observed_searches.extend((language, intent, words) for _, _, intent, words in queries)
-
     eligible_topics = []
     for topic in _rows(competitor_topics):
         if topic.get("covered") is not False or not business_terms:
@@ -319,14 +325,31 @@ def recommend_actions(*, base_url: str, slug: str, report: Mapping | None = None
                                 "intent": intent, "words": words, "language": language,
                                 "business_terms": sorted(matched)})
 
+    if not eligible_topics:
+        return first_actions
+
+    known_languages = {project_url(p["url"], base_url): competitors.page_language(p) for p in pages}
+    crawled_topics, observed_searches = [], []
+    for page in pages:
+        headings = " ".join(_text_values(page.get("title")) + _text_values(page.get("h1")))
+        if not page.get("error") and page.get("status_code") in (None, 200):
+            crawled_topics.append((competitors.page_language(page), *_subject(headings, competitors.page_terms(page))))
+    for url, queries in queries_by_page.items():
+        if not _UTILITY.search(url):
+            language = known_languages.get(url) or competitors.page_language({"url": url})
+            observed_searches.extend((language, intent, words) for _, _, intent, words in queries)
+
+    new_topics = set()
     for group in _topic_groups(eligible_topics):
+        topic = group[0]
+        if topic["key"] in new_topics:
+            continue
         # A persisted decision may refer to any former representative of this subject.
         if any(_identity("new_content", t["key"]) in suppressed
                or _known_coverage(t, crawled_topics, from_crawl=True)
                or _known_coverage(t, observed_searches)
                for t in group):
             continue
-        topic = group[0]
         titles = list(dict.fromkeys(t["title"] for t in group))
         add("new_content", topic["key"], "Évaluer un nouveau contenu utile à votre activité",
             "Un sujet observé chez un concurrent correspond à votre activité déclarée et pourrait compléter les pages repérées dans les données du site.",
@@ -335,15 +358,8 @@ def recommend_actions(*, base_url: str, slug: str, report: Mapping | None = None
              "gsc_available": bool(gsc)},
             "important", "L’analyse est un échantillon : vérifier l’absence de page équivalente et la demande avant de rédiger. Aucun volume de recherche n’est déduit.",
             root + "/content", (3, -len(topic["business_terms"]), topic["key"], ""))
-
-    candidates.sort(key=lambda item: item[0])
-    selected, destinations = [], set()
-    for _, action in candidates:
-        destination = action["page_url"] or action["action_key"]
-        if destination in destinations:
-            continue
-        destinations.add(destination)
-        selected.append(action)
-        if len(selected) == limit:
+        new_topics.add(topic["key"])
+        if len(first_actions) + len(new_topics) == limit:
             break
-    return selected
+
+    return _ranked_actions(candidates, limit)
