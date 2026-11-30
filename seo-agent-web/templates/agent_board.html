@@ -1,4 +1,5 @@
 {% extends "layout.html" %}
+{% from "_agent_editorial.html" import intent_label, intent_review, schedule_action with context %}
 {% block title %}{{ tr("Plan d’action") }} — {{ project.site_name }}{% endblock %}
 {% block crumbs %}<a href="/projects/{{ slug }}">{{ project.site_name }}</a><span class="crumb-sep">/</span><span>{{ tr("Plan d’action") }}</span>{% endblock %}
 {% block content %}
@@ -12,8 +13,7 @@
     {% if action.page_url %}<p class="muted" style="overflow-wrap:anywhere">{{ action.page_url }}</p>{% endif %}
     <p>{{ tr(action.reason) }}</p>
     {% if action.evidence.related_queries or action.evidence.related_topics %}
-    {% set intents = {"information": "Recherche d’information", "comparison": "Comparaison avant décision", "action": "Achat ou prise de contact"} %}
-    <p class="muted small">{{ tr("Intention de recherche estimée") }} · {{ tr(intents.get(action.evidence.intent, "Intention à vérifier")) }}</p>
+    <p class="muted small">{{ tr("Intention de recherche estimée") }} · {{ intent_label(action.evidence.intent) }}</p>
     {% if action.evidence.related_queries %}
     <p class="muted small" style="overflow-wrap:anywhere">{{ tr("Requêtes observées dans Search Console") }} · {{ action.evidence.related_queries | join(' · ') }}</p>
     {% else %}
@@ -24,10 +24,31 @@
     <div class="actions"><a class="btn primary" href="{{ action.next_href }}">{{ tr("Préparer cette action") }}</a>
       <form method="post" action="/projects/{{ slug }}/agent/decision"><input type="hidden" name="_csrf" value="{{ request.state.csrf_token or '' }}"><input type="hidden" name="action_key" value="{{ action.action_key }}"><input type="hidden" name="state" value="dismissed"><button class="btn">{{ tr("Écarter cette proposition") }}</button></form>
     </div>
+    {% if action.editorial %}
+    {{ intent_review(action.editorial, action.review) }}
+    {{ schedule_action(action.editorial) }}
+    {% endif %}
   </article>
   {% else %}<p class="muted">{{ tr("Les données disponibles ne suffisent pas à proposer une action pertinente. Analysez le site ou précisez vos pages importantes.") }}</p><a class="btn" href="/projects/{{ slug }}">{{ tr("Retrouver mon analyse") }}</a>{% endfor %}
   <form method="post" action="/projects/{{ slug }}/agent/refresh"><input type="hidden" name="_csrf" value="{{ request.state.csrf_token or '' }}"><button class="btn">{{ tr("Actualiser avec Search Console") }}</button></form>
   {% if search.ok %}<p class="muted small">{{ tr("Données de recherche") }} : {{ search.start_date }} → {{ search.end_date }}. {{ search.data_delay_hint or '' }}</p>{% else %}<p class="muted small">{{ tr("Sans données Search Console récentes, les propositions reposent sur l’analyse et vos priorités.") }} <a href="/projects/{{ slug }}/performance">{{ tr("Vérifier la connexion") }}</a></p>{% endif %}
+</section>
+<section class="card" id="calendrier-editorial">
+  <h2>{{ tr("Calendrier éditorial") }}</h2>
+  {% for item in calendar %}
+  <article class="card">
+    <p><time datetime="{{ item.date }}">{{ item.date }}</time></p>
+    <h3>{{ item.subject }}</h3>
+    <p>{{ tr(item.title) }}</p>
+    {% if item.page_url %}<p class="muted" style="overflow-wrap:anywhere">{{ item.page_url }}</p>{% endif %}
+    <p class="muted small">{{ tr("Intention de recherche estimée") }} · {{ intent_label(item.estimated_intent) }}</p>
+    <p><a class="btn" href="/projects/{{ slug }}/{{ 'keywords/opportunities' if item.kind == 'improve_existing' else 'content' }}">{{ tr("Préparer cette action") }}</a></p>
+    {{ intent_review(item, item.review) }}
+    {{ schedule_action(item, item.date) }}
+  </article>
+  {% else %}
+  <p class="muted">{{ tr("Choisissez une date depuis une proposition éditoriale pour l’ajouter au calendrier.") }}</p>
+  {% endfor %}
 </section>
 <details class="card"><summary>{{ tr("Votre activité et vos pages importantes") }}</summary>
 <form method="post" action="/projects/{{ slug }}/agent/context" class="cms-form">

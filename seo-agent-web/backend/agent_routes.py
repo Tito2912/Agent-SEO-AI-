@@ -8,13 +8,20 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert as postgres_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from . import agent_strategy, agent_gsc, agent_results
 from .cms_publication import digest
 from .models import AgentActionChoice, AgentPageEvent, CmsPublication, Project
 
 router = APIRouter()
+
+_EDITORIAL_KINDS = {"improve_existing", "new_content"}
+_OBSERVED_INTENTS = {"information", "comparison", "action", "mixed"}
+_CALENDAR_EVENT = "editorial_date"
+_REVIEW_EVENT = "intent_review"
 
 
 def app_module():
@@ -140,7 +147,7 @@ def project_inputs(m, project):
     return report or {}
 
 
-def plan(m, project):
+def plan(m, project, *, scheduled=()):
     settings = (project.settings or {}).get("agent") or {}
     report = project_inputs(m, project)
     topics = []
@@ -150,12 +157,58 @@ def plan(m, project):
             for competitor in m._competitor_rows(db, str(project.id)):
                 if competitor.status == "ready" and isinstance(competitor.pages, list):
                     topics.extend(m.competitors_mod.compare(report.get("pages") or [], competitor.pages, limit=25))
+    decisions = {row.action_key: row.state for row in choices}
+    decisions.update(dict.fromkeys(scheduled, "accepted"))
     return agent_strategy.recommend_actions(
         base_url=project.base_url, slug=project.slug, report=report,
         query_rows=settings.get("query_rows") or [], existing_pages=report.get("pages") or [],
         competitor_topics=topics, business_context=settings.get("business_context") or {},
-        decisions={r.action_key: r.state for r in choices}, limit=3,
+        decisions=decisions, limit=3,
     )
+
+
+def _editorial_records(db, project_id):
+    scheduled, reviews = {}, {}
+    rows = db.scalars(select(AgentPageEvent).where(
+        AgentPageEvent.project_id == project_id,
+        AgentPageEvent.kind.in_((_CALENDAR_EVENT, _REVIEW_EVENT)),
+    ))
+    for row in rows:
+        key = row.event_key.split(":", 1)[-1]
+        if row.kind == _CALENDAR_EVENT:
+            scheduled[key] = row.data
+        else:
+            reviews[key] = row.data
+    return scheduled, reviews
+
+
+def _editorial_action(action):
+    if action["kind"] not in _EDITORIAL_KINDS:
+        return None
+    evidence = action["evidence"]
+    subject = evidence.get("query") or evidence["topic"]
+    return {"key": action["action_key"], "kind": action["kind"], "title": action["title"],
+            "subject": subject, "page_url": action["page_url"], "estimated_intent": evidence["intent"],
+            "subject_token": digest([action["action_key"], subject])}
+
+
+def _review_for(action, reviews):
+    review = reviews.get(action["key"])
+    return review if review and review["subject"] == action["subject"] else None
+
+
+def _source_links(value):
+    links = list(dict.fromkeys(line.strip() for line in value.splitlines() if line.strip()))
+    if len(value) > 6146 or not 1 <= len(links) <= 3:
+        raise ValueError
+    for link in links:
+        url = urlsplit(link)
+        _ = url.port
+        if (len(link) > 2048 or url.scheme not in {"http", "https"} or not url.hostname
+                or url.username is not None or url.password is not None
+                or any(c.isspace() for c in link) or any(ord(c) < 32 or c == "\\" for c in unquote(link))):
+            raise ValueError
+    return links
 
 
 @router.get("/projects/{slug}/agent")
@@ -171,8 +224,17 @@ def agent_board(request: Request, slug: str, msg: str = "", err: str = ""):
                                       .order_by(CmsPublication.created_at.desc()).limit(20)))
         dismissed = list(db.scalars(select(AgentActionChoice).where(AgentActionChoice.project_id == project.id,
                                                                   AgentActionChoice.state == "dismissed")))
+        scheduled, reviews = _editorial_records(db, project.id)
+    actions = plan(m, project, scheduled=scheduled)
+    for action in actions:
+        editorial = _editorial_action(action)
+        if editorial:
+            action.update(editorial=editorial, review=_review_for(editorial, reviews))
+    calendar = [{**item, "review": _review_for(item, reviews)} for item in sorted(
+        scheduled.values(), key=lambda item: (item["date"], item["subject"].casefold(), item["key"])
+    )]
     response = m.templates.TemplateResponse("agent_board.html", {
-        "request": request, "project": project, "slug": slug, "actions": plan(m, project),
+        "request": request, "project": project, "slug": slug, "actions": actions, "calendar": calendar,
         "profile": settings.get("business_context") or {}, "search": settings.get("search") or {},
         "events": events, "publications": publications, "dismissed": dismissed, "msg": msg, "err": err,
     })
@@ -182,6 +244,73 @@ def agent_board(request: Request, slug: str, msg: str = "", err: str = ""):
 
 def redirect(m, slug, **message):
     return RedirectResponse(m._path_with_flash(f"/projects/{slug}/agent", **message), status_code=303)
+
+
+@router.post("/projects/{slug}/agent/editorial")
+def agent_editorial(request: Request, slug: str, action_key: str = Form(default=""),
+                    subject_token: str = Form(default=""), operation: str = Form(default=""), planned_date: str = Form(default=""),
+                    observed_intent: str = Form(default=""), source_urls: str = Form(default="")):
+    m = app_module()
+    project = m._db_project_or_404(request, slug)
+    if (not re.fullmatch(r"[a-f0-9]{32}", action_key) or not re.fullmatch(r"[a-f0-9]{64}", subject_token)
+            or operation not in {"review", "schedule", "unschedule"}):
+        raise HTTPException(400, "invalid_editorial_operation")
+
+    changed = "Cette action éditoriale a changé. Consultez les propositions actuelles."
+    if operation == "unschedule":
+        with m.DB.session() as db:
+            result = db.execute(delete(AgentPageEvent).where(
+                AgentPageEvent.project_id == project.id, AgentPageEvent.kind == _CALENDAR_EVENT,
+                AgentPageEvent.event_key == f"{_CALENDAR_EVENT}:{action_key}",
+                AgentPageEvent.data["subject_token"].as_string() == subject_token,
+            ))
+            if not result.rowcount:
+                return redirect(m, slug, err=changed)
+            db.commit()
+        return redirect(m, slug, msg="L’action a été retirée du calendrier.")
+
+    if operation == "review":
+        try:
+            sources = _source_links(source_urls)
+            if observed_intent not in _OBSERVED_INTENTS:
+                raise ValueError
+        except ValueError:
+            return redirect(m, slug, err="Choisissez une intention et indiquez un à trois liens de résultats publics.")
+        kind, msg = _REVIEW_EVENT, "L’intention observée a été enregistrée."
+    else:
+        try:
+            if len(planned_date) != 10 or date.fromisoformat(planned_date).isoformat() != planned_date:
+                raise ValueError
+        except ValueError:
+            return redirect(m, slug, err="Choisissez une date valide pour cette action.")
+        kind, msg = _CALENDAR_EVENT, "La date a été enregistrée dans le calendrier éditorial."
+
+    with m.DB.session() as db:
+        scheduled, _ = _editorial_records(db, project.id)
+    action = scheduled.get(action_key)
+    if action is None:
+        candidate = next((item for item in plan(m, project, scheduled=scheduled)
+                          if item["action_key"] == action_key), None)
+        action = _editorial_action(candidate) if candidate else None
+    if action is None or action["subject_token"] != subject_token:
+        return redirect(m, slug, err=changed)
+
+    data = ({**action, "date": planned_date} if kind == _CALENDAR_EVENT else
+            {"subject": action["subject"], "intent": observed_intent, "sources": sources,
+             "date": datetime.now(timezone.utc).date().isoformat()})
+    with m.DB.session() as db:
+        # Review and date have separate rows so submissions never overwrite each other.
+        insert = postgres_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
+        statement = insert(AgentPageEvent).values(
+            project_id=project.id, event_key=f"{kind}:{action_key}", page_url=action["page_url"],
+            kind=kind, data=data,
+        )
+        db.execute(statement.on_conflict_do_update(
+            index_elements=["project_id", "event_key"],
+            set_={"data": statement.excluded.data, "page_url": statement.excluded.page_url},
+        ))
+        db.commit()
+    return redirect(m, slug, msg=msg)
 
 
 @router.post("/projects/{slug}/agent/context")
