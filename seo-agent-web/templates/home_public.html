@@ -269,8 +269,10 @@ section[id] { scroll-margin-top: 112px; }
       </div>
       <div class="ecran">
         <div class="ecran-texte">
-          <h3>{{ tr("Une page neuve, dans la forme de votre site") }}</h3>
-          <p>{{ tr("Dès le plan Pro : choisissez un sujet, une taille, un ton et une section. La page est livrée en brouillon à relire, dans votre dépôt ou en Markdown et HTML.") }}</p>
+          <h3>{{ tr("Rédigez et publiez dans votre CMS") }}</h3>
+          <p>{{ tr("Dès le plan Pro, rédigez un article et relisez son aperçu. Enregistrez un brouillon dans WordPress, Ghost, Webflow, Wix Blog ou PrestaShop, puis confirmez sa publication.") }}</p>
+          <p>{{ tr("Vous pouvez aussi récupérer l’article en Markdown et HTML, ou préparer une proposition sur un dépôt GitHub compatible.") }}</p>
+          <a href="{{ campaign_link(request, doc_path('publier-un-article-dans-votre-cms')) }}">{{ tr("Lire le guide de publication dans votre CMS") }}</a>
         </div>
         {{ capture("rediger-une-page", tr("Formulaire de rédaction : destination, sujet, taille, ton, section du site, adresse et langues")) }}
       </div>

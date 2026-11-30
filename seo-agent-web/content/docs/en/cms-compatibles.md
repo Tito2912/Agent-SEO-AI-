@@ -5,17 +5,17 @@ description: "What {{app_name}} fixes on your platform: WordPress, Ghost, Presta
 kind: "Documentation"
 section: "Fixing"
 order: 25
-updated_at: "2026-11-04"
+updated_at: "2026-11-30"
 audience: "All plans"
 keywords: ["CMS", "WordPress", "Ghost", "PrestaShop", "Shopify", "Wix", "Webflow"]
 app_href: "/"
-related: ["corriger-dans-wordpress", "corriger-dans-ghost", "corriger-dans-prestashop", "corriger-dans-wix", "fix-pack-sans-depot"]
+related: ["corriger-dans-wordpress", "corriger-dans-ghost", "corriger-dans-prestashop", "corriger-dans-wix", "fix-pack-sans-depot", "publier-un-article-dans-votre-cms"]
 faq:
   - question: "My CMS isn't on the list: what should I do?"
     answer: "Choose Other CMS. The audit, the reports and the explanation of each issue work the same way; only the steps specific to your tool are missing. Starting with the Solo plan, the fix pack provides the data to apply."
   - question: "Can I connect two CMSs to the same project?"
     answer: "No. A project has a single platform: choosing another one removes the existing connection."
-  - question: "Is the CMS connection included in the free plan?"
+  - question: "Does the Free plan include a CMS connection for SEO fixes?"
     answer: "Yes. Suggested texts use your plan's AI fixes, {{corrections_free}} per month on the Free plan. A text you write yourself consumes nothing."
 ---
 
@@ -65,23 +65,31 @@ Each CMS has its own requirements and scope:
 - [Fix in Wix](/docs/corriger-dans-wix)
 - [Fix in Webflow](/docs/corriger-dans-webflow)
 
+## Publish content to your CMS
+
+The **Pro and Business** plans let you publish an article written in {{app_name}} through a
+dedicated connection. WordPress, Ghost and Wix Blog receive posts. Webflow receives an item in the
+collection you choose, and PrestaShop receives a CMS page. You confirm saving the draft and
+publishing it separately.
+
+→ [Publish an article to your CMS](/docs/publier-un-article-dans-votre-cms)
+
 ## Guided platforms
 
 On Shopify, Squarespace and Systeme.io, {{app_name}} doesn't write to your site.
 Each issue shows the steps to follow in your tool, the screen to open and the field to fill
-in, then the new analysis checks the result. The same goes for WordPress with Rank Math: the
-connection goes through Yoast SEO, and for Wix blog posts, which Wix doesn't yet let another
-application edit.
+in, then the new analysis checks the result. The guided workflow also covers SEO fixes in
+WordPress with Rank Math and metadata for Wix Blog posts.
 
 Starting with the Solo plan, the fix pack gathers the data to apply and how to apply it, for
 you or for your provider.
 
 → [Fix pack: fix without a repository](/docs/fix-pack-sans-depot)
 
-## What stays outside connected CMSs
+## Other SEO fixes
 
-Redirects, canonicals, structured data and page content don't go through the connection. The
-guided instructions for each issue show where to make the change; on a compatible GitHub
-repository, {{app_name}} prepares them in a pull request.
+To fix redirects, canonical URLs, structured data or the content of an existing page, follow
+the instructions for that issue. On a compatible GitHub repository, {{app_name}} can prepare
+these fixes in a pull request.
 
 → [Automatic fixes](/docs/corrections-automatiques)

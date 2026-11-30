@@ -1,15 +1,15 @@
 ---
 title: "Rédiger un article et préparer sa publication"
 meta_title: "Rédaction de contenu SEO — documentation {{app_name}}"
-description: "Rédiger un article à relire en HTML et Markdown ou préparer une proposition GitHub ; comprendre les quotas par langue et les étapes de publication."
+description: "Rédigez un article à relire en HTML et Markdown, puis publiez-le dans votre CMS ou préparez une proposition GitHub."
 kind: "Documentation"
 section: "Aller plus loin"
 order: 44
-updated_at: "2026-11-02"
+updated_at: "2026-11-30"
 audience: "Pro et Business"
 keywords: ["rédaction IA", "contenu SEO", "page neuve", "pull request", "mode automatique"]
 app_href: "/"
-related: ["analyser-les-concurrents", "connecter-github", "verifier-une-correction", "plans-et-quotas"]
+related: ["analyser-les-concurrents", "connecter-github", "verifier-une-correction", "plans-et-quotas", "publier-un-article-dans-votre-cms"]
 faq:
   - question: "Pourquoi n'y a-t-il pas d'aperçu avant la pull request ?"
     answer: "Parce que la pull request EST l'aperçu. Elle s'ouvre en brouillon : vous lisez le diff complet, le build de votre dépôt se prononce, et rien n'est publié tant que vous ne fusionnez pas. Un aperçu séparé ferait payer un brouillon jeté, ou laisserait engendrer des pages gratuitement en boucle."
@@ -21,7 +21,7 @@ faq:
     answer: "Il refuse et vous le dit. Créer une arborescence chez vous sur une supposition est pire que de dire qu'on ne sait pas. Il lui faut au moins une page existante dans la même section pour en transposer la convention."
 ---
 
-{{app_name}} prépare un texte à relire à partir d’un sujet et d’une rubrique existante. Choisissez **Contenu seul** pour obtenir du Markdown et du HTML à publier vous-même, ou une **proposition GitHub en brouillon** si le code du site est connecté.
+{{app_name}} prépare un texte à relire à partir de votre sujet. Choisissez **Contenu seul** pour obtenir du Markdown et du HTML et publier ensuite dans votre CMS, ou une **proposition GitHub en brouillon** si le code du site est connecté.
 
 ## Où trouver l'écran
 
@@ -29,9 +29,11 @@ faq:
 
 ## Écrire une page à la main
 
-Choisissez la destination, le **sujet**, sa **rubrique**, puis la longueur, le ton et les langues si nécessaire. Le récapitulatif indique le nombre de versions et leur coût.
+Choisissez la destination, le **sujet**, puis la **rubrique** si elle est proposée. Indiquez la longueur, le ton et les langues si nécessaire. Le récapitulatif indique le nombre de versions et leur coût.
 
-En mode **Contenu seul**, relisez l’aperçu isolé ou le texte en Markdown, puis copiez ou téléchargez la version choisie. Aucune copie ne publie l’article : insérez-le ensuite dans votre CMS et contrôlez la page en ligne.
+En mode **Contenu seul**, relisez l’aperçu ou le Markdown. Dans WordPress, Ghost, Webflow, Wix Blog et PrestaShop, utilisez **Publier dans mon CMS** pour confirmer le brouillon, puis la publication. Vous pouvez aussi copier ou télécharger le texte pour le publier vous-même.
+
+→ [Publier un article dans votre CMS](/docs/publier-un-article-dans-votre-cms)
 
 Dans les deux modes, le texte est relu pour **se lire comme celui d’une personne du métier** : les formules toutes faites des modèles (« dans un monde en constante évolution », « il est important de noter », la conclusion qui résume ce qu’on vient de lire) sont repérées et leurs paragraphes réécrits, sans toucher aux liens, aux images ni aux chiffres. Ce qui reste — des phrases trop régulières, des listes partout — est signalé dans les notes de relecture. C’est un travail de qualité, pas une promesse d’échapper aux détecteurs d’IA, qui se trompent souvent ; Google juge l’utilité d’une page, pas la façon dont elle a été écrite.
 
@@ -140,12 +142,13 @@ Un plafond généreux ferait de cette fonction un moyen de nuire au site qu'elle
 
 ## Ce que cette page ne fait pas
 
-- La rédaction **manuelle** ne publie rien : vous copiez le contenu dans votre CMS, ou relisez la proposition GitHub en brouillon avant sa fusion. La rédaction **automatique** suit le réglage de publication explicite décrit ci-dessus.
+- Avec la rédaction **manuelle**, vous validez la publication dans le CMS ou relisez la proposition GitHub en brouillon avant sa fusion. La rédaction **automatique** suit le réglage de publication explicite décrit ci-dessus.
 - Elle ne **vérifie pas les faits**. Chiffres, noms, dates, prix et promesses commerciales sont
   à contrôler avant de fusionner. Le texte est plausible, il n'est pas vérifié.
-- Elle n'écrit pas la **première** page d'une section. Sans page sœur, la convention de votre
-  site pour cette section n'existe pas encore, et l'agent s'abstient plutôt que d'en inventer une.
+- La **proposition GitHub** et la rédaction **automatique** s’appuient sur une page de la rubrique.
+  Si l’analyse du site ne trouve aucune rubrique, le mode **Contenu seul** peut préparer un premier
+  brouillon à partir de votre sujet.
 
-Une fois la page fusionnée, [vérifier qu'une correction a vraiment fonctionné](/docs/verifier-une-correction)
+Une fois la page publiée, [vérifier qu'une correction a vraiment fonctionné](/docs/verifier-une-correction)
 s'applique à elle comme au reste : c'est le crawl suivant qui dit si elle est bien en ligne,
 indexable et liée.

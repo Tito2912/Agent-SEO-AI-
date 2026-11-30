@@ -14536,6 +14536,8 @@ def _comparatif_des_plans() -> dict[str, Any]:
     def ligne(libelle: str, valeurs: list[str], note: str = "") -> dict[str, Any]:
         return {"libelle": libelle, "note": note, "valeurs": valeurs}
 
+    quotas_articles = [quota(k, "ai_articles_month", plan_mini="pro") for k in cles]
+    acces_articles = ["Inclus" if valeur else "" for valeur in quotas_articles]
     sections = [
         {"titre": "Audit", "lignes": [
             ligne("Sites suivis", [quota(k, "projects") for k in cles]),
@@ -14564,11 +14566,11 @@ def _comparatif_des_plans() -> dict[str, Any]:
                   note="les corrections à appliquer à la main, redirections en CSV"),
         ]},
         {"titre": "Contenu et concurrence", "lignes": [
-            ligne("Articles rédigés par l'IA, par mois",
-                  [quota(k, "ai_articles_month", plan_mini="pro") for k in cles],
+            ligne("Articles rédigés par l'IA, par mois", quotas_articles,
                   note="une version par langue"),
-            ligne("Mode automatique de rédaction",
-                  ["Inclus" if quota(k, "ai_articles_month", plan_mini="pro") else "" for k in cles]),
+            ligne("Publication d’articles dans votre CMS", acces_articles,
+                  note="brouillon et publication confirmés séparément, sans décompte supplémentaire"),
+            ligne("Mode automatique de rédaction", acces_articles),
             ligne("Concurrents analysés", [
                 "%d par site" % _COMPETITOR_MAX_PER_PROJECT if des(k, "pro") else "" for k in cles],
                 note="%d pages lues par concurrent" % _COMPETITOR_MAX_PAGES),
@@ -14642,7 +14644,7 @@ def _comparatif_des_plans() -> dict[str, Any]:
                               "resume": l["libelle"] in {
                                   "Sites suivis", "Pages analysées par mois",
                                   "Corrections écrites par l'IA, par mois", "Exports CSV et PDF",
-                                  "Articles rédigés par l'IA, par mois",
+                                  "Articles rédigés par l'IA, par mois", "Publication d’articles dans votre CMS",
                               } or (cles[i] == "solo" and l["libelle"] == "Fix pack sans dépôt Git")})
         return liste
 
