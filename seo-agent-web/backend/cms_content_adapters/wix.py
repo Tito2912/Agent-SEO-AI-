@@ -5,6 +5,7 @@ Endpoints utilises :
 - GET   /blog/v3/draft-posts/{draft_post_id}    relit un draft
 - PATCH /blog/v3/draft-posts/{draft_post_id}    met a jour un draft
 - POST  /blog/v3/draft-posts/{draft_post_id}/publish  publie le draft
+- GET   /blog/v3/posts/{post_id}                 relit le contenu publié
 
 Points durs :
 - `richContent` est Ricos (JSON), PAS du HTML arbitraire : la conversion est faite ici via
@@ -105,9 +106,30 @@ class WixAdapter:
         data = self._expect_ok(response, write=True)
         post = self._extract(data) or {}
         if not post:
-            # L'endpoint publish peut ne renvoyer qu'un identifiant de post publie.
+            if data.get("postId") != draft_id:
+                raise AdapterError("Wix n’a pas confirmé l’identité de l’article publié.",
+                                   code="identity", uncertain=True)
+            # Le reçu Wix contient l’identifiant, sans révision de la version publiée.
             return self._to_remote({"id": draft_id, "revision": current.revision}, status="published")
         return self._to_remote(post, status="published")
+
+    def read_published(self, remote_id: str, draft: ArticleDraft) -> tuple[RemoteArticle, bool]:
+        post_id = self._check_id(remote_id)
+        path = "/blog/v3/posts/" + quote(post_id, safe="") + "?fieldsets=RICH_CONTENT&fieldsets=URL"
+        response = wrap_transport_errors(
+            lambda: self.transport("GET", path, headers={"Accept": "application/json"}),
+            write=False, cms="Wix")
+        post = self._expect_ok(response, write=False).get("post")
+        if not isinstance(post, dict) or post.get("id") != post_id or not post.get("lastPublishedDate"):
+            raise AdapterError("Wix n’a pas confirmé l’identité et la version de l’article publié.", code="identity")
+        address = post.get("url")
+        url = ""
+        if isinstance(address, dict):
+            base, path = address.get("base"), address.get("path")
+            if isinstance(base, str) and isinstance(path, str) and base.startswith("https://") and path.startswith("/"):
+                url = base.rstrip("/") + path
+        remote = RemoteArticle(post_id, "published", url, "published:" + str(post["lastPublishedDate"]))
+        return remote, self._matches_content(post, draft)
 
     def read_created_draft(self, remote_id: str, draft: ArticleDraft) -> RemoteArticle:
         path = "/blog/v3/draft-posts/" + quote(self._check_id(remote_id), safe="") + "?fieldsets=RICH_CONTENT"
@@ -116,7 +138,12 @@ class WixAdapter:
             write=False, cms="Wix")
         post = self._extract(self._expect_ok(response, write=False)) or {}
         remote = self._to_remote(post, status=None)
+        if remote.id != remote_id or remote.status != "draft" or not self._matches_content(post, draft):
+            raise AdapterError("Le brouillon Wix diffère de l’aperçu.", code="remote_changed")
+        return remote
 
+    @staticmethod
+    def _matches_content(post: dict, draft: ArticleDraft) -> bool:
         def content(value):
             if isinstance(value, list):
                 return [content(item) for item in value]
@@ -125,12 +152,12 @@ class WixAdapter:
                         if not (k == "id" and "type" in value and "nodes" in value)}
             return value
 
-        if (remote.id != remote_id or remote.status != "draft" or post.get("title") != draft.title
-                or post.get("memberId") != draft.author or post.get("language") != (draft.language or "fr")
-                or (post.get("excerpt") or "") != (draft.excerpt or "")
-                or content((post.get("richContent") or {}).get("nodes")) != content(html_to_ricos(draft.html)["nodes"])):
-            raise AdapterError("Le brouillon Wix diffère de l’aperçu.", code="remote_changed")
-        return remote
+        rich_content = post.get("richContent")
+        return (post.get("title") == draft.title and post.get("memberId") == draft.author
+                and post.get("language") == (draft.language or "fr")
+                and (post.get("excerpt") or "") == (draft.excerpt or "")
+                and isinstance(rich_content, dict)
+                and content(rich_content.get("nodes")) == content(html_to_ricos(draft.html)["nodes"]))
 
     def update_draft(self, remote_id: str, draft: ArticleDraft,
                      expected_revision: Optional[str] = None) -> RemoteArticle:

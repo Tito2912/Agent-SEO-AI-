@@ -211,14 +211,20 @@ def execute(database, *, project_id, publication_id, operation, adapter, connect
                 expected_revision = remote.revision
                 cms_consent.record_result(db, receipt_id, remote_id=remote.id, remote_url=remote.url)
                 db.commit()
-            remote = adapter.read(remote.id)
-            if remote.status != "published" or remote.id != row.remote_id or remote.revision != expected_revision:
+            if row.platform == "wix":
+                remote, approved_version = adapter.read_published(remote.id, ArticleDraft(**row.data["article"]))
+            else:
+                remote = adapter.read(remote.id)
+                approved_version = remote.revision == expected_revision
+            if remote.status != "published" or remote.id != row.remote_id or not approved_version:
                 raise AdapterError("La publication n’est pas confirmée.", code="publish_unconfirmed", uncertain=True)
         with database.session() as db:
             saved = _running_attempt(db, row, running, receipt_id)
             _advance(db, saved, state="draft" if operation == "create" else "published",
                      remote_id=remote.id, remote_revision=remote.revision, remote_url=remote.url)
             if operation == "publish":
+                if row.platform == "wix":
+                    cms_consent.record_result(db, receipt_id, remote_id=remote.id, remote_url=remote.url)
                 db.add(AgentPageEvent(project_id=project_id, event_key="cms:" + row.id + ":published",
                                      page_url=remote.url or "", kind="publication_accepted", created_at=accepted_at,
                                      data={"publication_id": row.id, "platform": row.platform,
@@ -277,11 +283,17 @@ def reconcile(database, *, project_id, publication_id, adapter, candidate_id="")
         raise PublicationError("unresolved", "L’identifiant du résultat n’est pas encore confirmé. Vérifiez directement dans votre CMS.")
     needs_first_revision = recover_wix or (row.platform == "prestashop" and row.state == "uncertain"
                             and row.data.get("last_operation") == "create" and not row.remote_revision)
+    wix_publish_answered = bool(row.platform == "wix" and row.data.get("last_operation") == "publish"
+                               and row.data.get("publish_receipt_revision") and row.data.get("publish_accepted_at")
+                               and _write_answered(database, row))
+    wix_version_matches = False
     try:
         if needs_first_revision:
             payload = dict(row.data["article"])
             payload.pop("images", None)
             remote = adapter.read_created_draft(expected_id, ArticleDraft(**payload))
+        elif wix_publish_answered:
+            remote, wix_version_matches = adapter.read_published(expected_id, ArticleDraft(**row.data["article"]))
         else:
             remote = adapter.read(row.remote_id)
     except (AdapterError, CmsError, OSError) as error:
@@ -302,9 +314,12 @@ def reconcile(database, *, project_id, publication_id, adapter, candidate_id="")
     revision_matches = bool(remote.revision) if needs_first_revision else remote.revision == row.remote_revision
     if remote.status == "draft" and not revision_matches:
         raise PublicationError("remote_changed", "Le brouillon a changé dans le CMS. Relisez-le et poursuivez directement dans votre CMS.")
-    confirmed = bool(remote.status == "published" and (
-        row.state == "published" and remote.revision == row.remote_revision
-        or row.data.get("publish_receipt_revision") == remote.revision))
+    if wix_publish_answered:
+        confirmed = remote.status == "published" and wix_version_matches
+    else:
+        confirmed = bool(remote.status == "published" and (
+            row.state == "published" and remote.revision == row.remote_revision
+            or row.data.get("publish_receipt_revision") == remote.revision))
     with database.session() as db:
         state = "draft" if remote.status == "draft" else "published" if confirmed else "published_unverified"
         adopt_revision = confirmed or (needs_first_revision and state == "draft")
