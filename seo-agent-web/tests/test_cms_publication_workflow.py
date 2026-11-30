@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import replace
+import json
 from types import SimpleNamespace
 from xml.etree.ElementTree import SubElement, tostring
 
@@ -15,6 +16,8 @@ from backend import cms_consent, cms_publication as workflow
 from backend.cms_commun import CmsError
 from backend.cms_content_adapters import AdapterError, ArticleDraft, RemoteArticle, TransportResponse
 from backend.cms_content_adapters.prestashop import PrestaShopAdapter
+from backend.cms_content_adapters.ricos import html_to_ricos
+from backend.cms_content_adapters.wix import WixAdapter
 from backend.models import AgentPageEvent, Base, CmsPublication, CmsPublicationConsent, IssueTask, Project, User
 
 URL = "https://atelier.example/articles/entretenir-un-velo"
@@ -527,13 +530,74 @@ def test_a_changed_remote_draft_cannot_silently_replace_the_approved_preview(sto
     assert load(store, row.id).remote_revision == "revision-1"
 
 
-def test_a_publication_without_a_matching_receipt_is_only_observed_not_attributed(store):
-    row, adapter = prepare(store), FakeAdapter()
+@pytest.mark.parametrize("platform", ["wordpress", "wix"])
+def test_a_publication_without_a_matching_receipt_is_only_observed_not_attributed(store, platform):
+    row, adapter = prepare(store, platform=platform), FakeAdapter()
     execute(store, row, adapter)
     adapter.current = replace(adapter.current, status="published", revision="outside-change")
     restored = workflow.reconcile(store.database, project_id=store.project_id, publication_id=row.id, adapter=adapter)
     assert restored.state == "published_unverified" and count(store, AgentPageEvent) == 0
     assert not any(call[0] == "publish" for call in adapter.calls)
+
+
+@pytest.mark.parametrize("scenario", ["immediate", "read-back", "different-content"])
+def test_wix_confirms_the_accepted_publication_from_the_published_content(store, scenario):
+    draft = article(author="wix-member")
+    row = prepare(store, platform="wix", draft=draft)
+    draft_path = "/blog/v3/draft-posts/wix-post"
+    public_path = "/blog/v3/posts/wix-post?fieldsets=RICH_CONTENT&fieldsets=URL"
+    draft_post = {"id": "wix-post", "title": draft.title, "excerpt": draft.excerpt,
+                  "memberId": draft.author, "language": "fr", "editedDate": "2026-11-28T13:11:30.432Z",
+                  "status": "UNPUBLISHED"}
+    public_content = draft.html if scenario != "different-content" else "<p>Un autre contenu a été publié.</p>"
+    post = {**draft_post, "lastPublishedDate": "2026-11-30T08:18:11.245Z",
+            "richContent": html_to_ricos(public_content),
+            "url": {"base": "https://atelier.example", "path": "/articles/entretenir-un-velo"}}
+    post["richContent"]["nodes"][0]["id"] = "id-généré-par-wix"
+    calls = []
+    public_reads = 0
+
+    def transport(method, path, **_kwargs):
+        nonlocal public_reads
+        calls.append((method, path))
+        status = 200
+        if (method, path) in {("POST", "/blog/v3/draft-posts"), ("GET", draft_path)}:
+            body = {"draftPost": draft_post}
+        elif (method, path) == ("POST", draft_path + "/publish"):
+            body = {"postId": "wix-post"}
+        else:
+            assert (method, path) == ("GET", public_path)
+            public_reads += 1
+            if scenario == "read-back" and public_reads == 1:
+                status, body = 503, {}
+            else:
+                body = {"post": post}
+        return TransportResponse(status, {}, json.dumps(body).encode("utf-8"))
+
+    adapter = WixAdapter(transport=transport, config={})
+    prepared = execute(store, row, adapter)
+    if scenario == "immediate":
+        assert execute(store, prepared, adapter, operation="publish").state == "published"
+    else:
+        with pytest.raises(workflow.PublicationError) as failure:
+            execute(store, prepared, adapter, operation="publish")
+        assert failure.value.code == "uncertain"
+        assert load(store, row.id).state == "uncertain"
+
+    restored = workflow.reconcile(store.database, project_id=store.project_id, publication_id=row.id, adapter=adapter)
+    is_match = scenario != "different-content"
+    assert restored.state == ("published" if is_match else "published_unverified")
+    assert restored.remote_url == URL
+    assert count(store, AgentPageEvent) == int(is_match)
+    assert count(store, CmsPublicationConsent) == 2
+    assert calls.count(("POST", draft_path + "/publish")) == 1
+    assert calls[-2:] == [("GET", public_path), ("GET", public_path)]
+    if is_match:
+        assert restored.remote_revision == "published:2026-11-30T08:18:11.245Z"
+        with store.database.session() as db:
+            receipt = db.get(CmsPublicationConsent, restored.data["last_consent_id"])
+            assert receipt.targets["result"]["remote_id"] == "wix-post"
+            assert receipt.targets["result"]["url"] == URL
 
 
 @pytest.mark.parametrize("operation", ["create", "publish"], ids=["create-not-draft", "publish-not-live"])
