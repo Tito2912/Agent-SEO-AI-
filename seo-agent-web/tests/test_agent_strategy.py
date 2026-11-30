@@ -80,6 +80,21 @@ def test_low_ctr_and_near_first_page_use_the_existing_page_not_new_article():
     assert "cause" in result[0]["uncertainty"]
 
 
+def test_related_searches_preserve_intent_and_page_without_combining_impressions():
+    primary = query(keyword="Comment régler les freins vélo", impressions=700)
+    related = query(keyword="Comment régler les freins vélo en atelier", impressions=24)
+    other_intent = query(keyword="Devis réglage freins vélo", impressions=90)
+    other_subject = query(keyword="Comment régler la chaîne vélo", impressions=80)
+    other_page = query(SERVICE, keyword=related["keyword"], impressions=12)
+    rows = [other_intent, related, primary, other_subject, other_page]
+    action = plan(query_rows=rows)[0]
+    assert action["page_url"] == REPAIR
+    assert action["evidence"]["intent"] == "information"
+    assert action["evidence"]["related_queries"] == [primary["keyword"], related["keyword"]]
+    assert action["evidence"]["impressions"] == primary["impressions"]
+    assert plan(query_rows=reversed(rows))[0] == action
+
+
 def topic(title="Réparation vélo : choisir ses freins"):
     return {"covered": False, "competitor_title": title,
             "competitor_url": "https://rival.example/freins", "terms": ["réparation", "vélo", "freins"]}
@@ -109,8 +124,53 @@ def test_similar_competitor_topics_are_one_action_and_declared_not_exact_absence
     result = plan(competitor_topics=[topic(), topic("Choisir des freins pour réparation vélo")],
                   business_context={"services": ["réparation vélo"]})
     assert len(result) == 1
-    assert "pas été repéré" in result[0]["reason"]
+    assert "pourrait compléter" in result[0]["reason"]
     assert "échantillon" in result[0]["uncertainty"]
+
+
+def test_existing_search_signal_prefers_a_known_page_to_a_competing_article():
+    context = {"services": ["réparation vélo"]}
+    search = query(keyword="Comment choisir ses freins pour la réparation vélo", position=13)
+    result = plan(query_rows=[search], competitor_topics=[topic()], business_context=context)
+    assert [a["kind"] for a in result] == ["improve_existing"]
+    assert result[0]["page_url"] == REPAIR
+    assert plan(query_rows=[{**search, "position": 1, "clicks": 30}],
+                competitor_topics=[topic()], business_context=context) == []
+
+
+def test_same_subject_with_distinct_intent_or_language_stays_distinct():
+    context = {"services": ["réparation vélo"]}
+    candidates = [topic(), topic("Acheter des freins pour réparation vélo")]
+    result = plan(competitor_topics=candidates, business_context=context)
+    assert {action["evidence"]["intent"] for action in result} == {"information", "action"}
+    recommendation = plan(
+        competitor_topics=[{**topic(), "competitor_language": "fr"}], business_context=context,
+        existing_pages=[{**page(REPAIR, "Réparation vélo : choisir ses freins"), "lang": "en"}],
+    )
+    assert [a["kind"] for a in recommendation] == ["new_content"]
+
+
+def test_a_proposed_article_is_checked_against_shorter_existing_headings():
+    broad = topic("Réparation vélo : choisir ses freins hydrauliques route montagne disque")
+    context = {"services": ["réparation vélo"]}
+    assert plan(competitor_topics=[broad], business_context=context)
+    assert plan(competitor_topics=[broad], business_context=context,
+                existing_pages=[page(REPAIR, "Réparation vélo : choisir ses freins")]) == []
+
+
+def test_group_does_not_revive_a_previously_dismissed_variant():
+    candidates = [
+        topic(), topic("Choisir ses freins pour réparation vélo en atelier"),
+    ]
+    context = {"services": ["réparation vélo"]}
+    actions = [plan(competitor_topics=[item], business_context=context)[0] for item in candidates]
+    assert actions[0]["action_key"] != actions[1]["action_key"]
+    grouped = plan(competitor_topics=candidates, business_context=context)
+    assert len(grouped) == 1
+    assert len(grouped[0]["evidence"]["related_topics"]) == 2
+    assert plan(competitor_topics=reversed(candidates), business_context=context) == grouped
+    assert plan(competitor_topics=candidates, business_context=context,
+                decisions={actions[1]["action_key"]: "dismissed"}) == []
 
 
 @pytest.mark.parametrize("url", ["https://evil.example/p", "//evil.example/p", "javascript:alert(1)",

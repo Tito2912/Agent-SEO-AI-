@@ -80,6 +80,21 @@ Mots-clés/opportunités ou Contenu. Les liens de concurrents dans les preuves
 restent des observations externes assainies ; ils ne deviennent jamais une
 destination de publication.
 
+### Requêtes et sujets proches
+
+Le plan indique l’intention estimée à partir de marqueurs explicites en français
+et en anglais. Il distingue la recherche d’information, la comparaison et la
+préparation d’un achat ou d’un contact. Une intention ambiguë est à vérifier.
+Les variantes proches d’une proposition partagent l’intention et le vocabulaire
+du sujet. La carte présente jusqu’à cinq formulations réellement observées.
+
+Un sujet concurrent pertinent est confronté aux pages analysées et aux requêtes
+Search Console qui ont déjà associé ce sujet à une page du site. La langue et
+l’intention connues limitent les rapprochements. Une occasion d’améliorer une
+page repose sur les impressions et la position de la requête principale.
+Chaque formulation conserve son propre décompte. Les décisions sur les
+propositions existantes sont conservées.
+
 ## Mesures par page et périodes comparables
 
 `backend.agent_results.summarise_period(period, page_url=...)` normalise une

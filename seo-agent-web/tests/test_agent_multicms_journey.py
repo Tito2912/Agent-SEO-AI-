@@ -60,6 +60,44 @@ def test_context_rejects_pages_outside_the_project(journey):
         assert not (db.get(Project, journey["project_id"]).settings or {}).get("agent")
 
 
+@pytest.mark.parametrize("lang, intent, source", [
+    ("fr", "Intention de recherche estimée", "Requêtes observées dans Search Console"),
+    ("en", "Estimated search intent", "Queries observed in Search Console"),
+])
+def test_agent_board_shows_the_searches_supporting_a_page_recommendation(journey, monkeypatch, lang, intent, source):
+    primary, related = "comment régler les freins vélo", "comment régler les freins vélo en atelier"
+    rows = [{"query": query, "page": first.URL, "impressions": impressions, "clicks": 1, "position": 13}
+            for query, impressions in [(primary, 700), (related, 24)]]
+    with m.DB.session() as db:
+        project = db.get(Project, journey["project_id"])
+        project.settings = {**(project.settings or {}), "agent": {"query_rows": rows}}
+        db.commit()
+    monkeypatch.setattr(m, "_fetch_gsc_live_items", lambda **kw: pytest.fail("GET must not call search APIs"))
+    response = journey["client"].get(f'/projects/{journey["slug"]}/agent?lang={lang}')
+    assert response.status_code == 200
+    action = response.context["actions"][0]
+    assert action["kind"] == "improve_existing"
+    assert action["evidence"]["related_queries"] == [primary, related]
+    assert all(text in response.text for text in [intent, source, primary, related])
+
+
+def test_agent_board_shows_source_topics_and_uncertainty_for_an_article(journey, monkeypatch):
+    title = "Réparation vélo avec freins hydrauliques"
+    competitor = SimpleNamespace(status="ready", pages=[
+        {"title": title, "url": "https://other.example/freins", "lang": "fr", "status_code": 200},
+    ])
+    with m.DB.session() as db:
+        project = db.get(Project, journey["project_id"])
+        project.settings = {**(project.settings or {}), "agent": {"business_context": {"activity": "réparation vélo"}}}
+        db.commit()
+    monkeypatch.setattr(m, "_competitor_has_access", lambda *args, **kw: True)
+    monkeypatch.setattr(m, "_competitor_rows", lambda *args, **kw: [competitor])
+    response = journey["client"].get(f'/projects/{journey["slug"]}/agent?lang=en')
+    assert response.status_code == 200
+    assert response.context["actions"][0]["kind"] == "new_content"
+    assert all(text in response.text for text in [title, "Topics observed on competitor sites", "Intent to verify"])
+
+
 def test_a_direct_github_content_request_cannot_bypass_the_new_checkbox(journey, monkeypatch):
     monkeypatch.setattr(m, "_project_github_cfg", lambda *args: pytest.fail("No provider setup without consent"))
     token = csrf(journey)

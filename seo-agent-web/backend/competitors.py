@@ -284,6 +284,7 @@ def compare(
         findings.append({
             "competitor_url": str(page.get("url") or ""),
             "competitor_title": str(page.get("title") or ""),
+            "competitor_language": page_lang,
             "terms": sorted(terms),
             "covered": covered,
             # The page to retarget, and only when the subject really is covered: acting on a
