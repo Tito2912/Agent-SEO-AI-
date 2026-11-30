@@ -261,6 +261,18 @@ de cette mise en ligne.
   (PR #95).
 - Mises en ligne sans l'e-mail de préavis de l'article 13, sur décision du propriétaire.
 
+## Dossier à jour au 30 novembre 2026
+
+Documents internes seulement, aucune page publique modifiée.
+
+- `QUESTIONS-AVOCAT.md` : question 3, adresses masquées dans les messages Telegram depuis le 22/11/2026 ;
+  question 9 réécrite (filigrane du fournisseur du modèle, détection, formats exportés, période écoulée).
+- `LEGAL-VALIDATION-REQUIRED.md` : adhésion au médiateur et prix toutes taxes comprises réglés (restent l'adresse
+  du médiateur et la TVA de la première facture) ; SerpApi sans réponse au 30/11/2026.
+- `DPA-fr.md`, `DPA-en.md` (brouillon) : date du constat SerpApi en annexe IV.
+- Code correspondant : l'assistant n'envoie plus de réglage d'échantillonnage à Claude
+  (`tests/test_les_appels_a_claude_gardent_le_filigrane.py`).
+
 ## Points en attente
 
 Voir `LEGAL-VALIDATION-REQUIRED.md`. Les messages de l'application qui citaient encore « Comptes

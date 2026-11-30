@@ -18,10 +18,10 @@ Les valeurs de l'éditeur sont dans `seo-agent-web/backend/legal.py` ; une valeu
 
 | Point | Document | Ce qu'il faut confirmer |
 | --- | --- | --- |
-| Adhésion au médiateur CM2C | CGU article 12 (FR/EN) | Les CGU nomment CM2C, comme la version en ligne. Confirmez qu'E-Com Shop y est bien adhérente et que l'adresse (49 rue de Ponthieu, 75008 Paris) est à jour. |
+| Adresse du médiateur CM2C | CGU article 12 (FR/EN) | Adhésion signée le 12/10/2026, valable jusqu'au 12/10/2029 : réglée. Reste à vérifier sur le contrat que l'adresse publiée (49 rue de Ponthieu, 75008 Paris) est à jour. |
 | Mécanisme de transfert de chaque prestataire hors UE | Confidentialité § 5, DPA annexe IV | La page ne dit plus quel mécanisme couvre quel prestataire. Pour Render, Stripe, Anthropic, OpenAI, Google (dont Analytics), GitHub, Microsoft, SerpAPI, Netlify, Amazon Web Services, Sentry, Wix, Webflow, Cloudflare, Telegram (et Ahrefs s'il est activé) : certification au cadre UE–États-Unis, ou clauses contractuelles types signées. La page promet d'en fournir la description sur demande. |
 | Conditions d'entraînement des modèles d'IA | Confidentialité § 6 | Vérifier les conditions API actuelles d'Anthropic et d'OpenAI, et l'offre Gemini utilisée (payante ou gratuite) : l'exclusion de l'entraînement en dépend. |
-| Prix « toutes taxes comprises » pour les consommateurs | CGU article 3 | La phrase est conservée de la version en ligne. Confirmer que le paramétrage Stripe affiche bien des prix TTC aux consommateurs. |
+| TVA sur la première facture | CGU article 3 | Prix affichés toutes taxes comprises depuis le 30/09/2026 et calcul des taxes par Stripe vérifié le 12/10/2026. Reste à lire la TVA réellement portée sur la première facture payée. |
 | Coordonnées de l'hébergeur Render | Mentions légales FR/EN | Reprises de la version en ligne (525 Brannan Street, Suite 300, San Francisco). À vérifier avant publication. |
 | Téléphone publié (06 14 97 64 01) | Mentions légales FR/EN | Repris de la version en ligne. Confirmer qu'il doit rester affiché. |
 
@@ -44,7 +44,7 @@ Les valeurs de l'éditeur sont dans `seo-agent-web/backend/legal.py` ; une valeu
 | Rôle de sous-traitant d'E-Com Shop et services du client (GitHub, WordPress, Search Console…) | Confidentialité § 1, DPA annexe IV | Le DPA ne les exclut plus d'office des sous-traitants ultérieurs : leur qualification dépend des contrats et des opérations de traitement, à confirmer service par service (section 5). |
 | Cookie de langue `noyaru_lang` (1 an) | Confidentialité § 8 | Présenté comme un cookie de préférence choisie, sans consentement. À confirmer. |
 | CGU complétées les 3 et 4 novembre 2026 (Ghost, PrestaShop, Wix, Webflow) | CGU articles 1, 3, 6 et 13 | Ajouts publiés sans le préavis de 30 jours, jugés non substantiels (détail dans `LEGAL-CHANGES.md`). Question retirée du dossier de l'avocat le 18/11/2026, sur décision du propriétaire, qui en assume le risque. |
-| Contenus produits par IA, dont les illustrations (règlement (UE) 2024/1689, article 50) | CGU article 7 | Marquage IPTC lisible par machine sur chaque illustration générée, aucune mention visible, aucun marquage des textes. Rôle de Noyaru, suffisance du marquage et information du client et de ses lecteurs à confirmer (question 9). |
+| Contenus produits par IA, dont les illustrations (règlement (UE) 2024/1689, article 50) | CGU article 7 | Marquage IPTC lisible par machine sur chaque illustration générée. Pour les textes, aucun marquage propre : filigrane du fournisseur du modèle principal (Anthropic, page lue le 30/11/2026). Aucune mention visible. Rôle de Noyaru, suffisance, détection, période écoulée et information du client et de ses lecteurs à confirmer (question 9). |
 | DPA dans son ensemble | `DPA-fr.md`, `DPA-en.md` | Brouillon reconstruit le 06/11/2026 sur les clauses de la Commission. Points soumis : `QUESTIONS-AVOCAT.md`. |
 
 ## 5. Contrat de traitement des données (DPA)
@@ -75,7 +75,7 @@ sont dans `QUESTIONS-AVOCAT.md`.
 
 | Information | Article du DPA |
 | --- | --- |
-| Contrat de SerpApi, demandé le 06/11/2026 et relancé, sans réponse au 21/11/2026 (les autres sont rangés dans `documents prestataires`). En attendant, l'annexe IV cite sa politique publique du 27/08/2026 (§ 4, 10 et 11) | Annexe IV |
+| Contrat de SerpApi, demandé le 06/11/2026 et relancé, sans réponse au 30/11/2026 (les autres sont rangés dans `documents prestataires`). En attendant, l'annexe IV cite sa politique publique du 27/08/2026 (§ 4, 10 et 11) | Annexe IV |
 | Mécanisme de transfert de SerpApi : sa politique cite des clauses types sans dire lesquelles s'appliquent, d'où la question 2 de l'avocat. Registre DPF relevé le 06/11/2026 pour les autres (14 captures rangées) : à revérifier avant publication, Render et Netlify arrivant à échéance en décembre 2026 | Annexe IV |
 
 **Réglé le 12/11/2026** (réponses du propriétaire) :
@@ -175,7 +175,7 @@ accepter le contrat, le ranger, vérifier la certification au cadre UE–États-
 | Stripe (paiement et facturation) | stripe.com/legal/dpa | Intégré au contrat de services Stripe, rien à signer ; pour un compte européen, le contrat est passé avec Stripe Payments Europe, Limited (Irlande) ; enregistrer la version européenne en PDF | Avenant de transferts intégré au contrat ; le cadre UE–États-Unis prime quand plusieurs mécanismes s'appliquent |
 | Cloudflare (captcha Turnstile du formulaire d'inscription, depuis le 05/11/2026) | cloudflare.com/cloudflare-customer-dpa | Contrat lié aux conditions d'abonnement, y compris en libre-service ; sa documentation ne dit pas si un compte gratuit l'accepte automatiquement : le vérifier dans le tableau de bord Cloudflare ; enregistrer en PDF. Cloudflare se dit sous-traitant pour la détection des robots, mais responsable pour l'amélioration de Turnstile | À vérifier dans le contrat |
 | Google Analytics (mesure d'audience du site public, depuis le 02/11/2026) | Dans Google Analytics : Administration → Paramètres du compte → avenant relatif au traitement des données (« Google Ads Data Processing Terms ») | « Examiner l'avenant », l'accepter, puis renseigner les coordonnées de l'organisation ; il faut le rôle Éditeur sur le compte | À vérifier dans le contrat |
-| Telegram (notifications du propriétaire, depuis le 02/11/2026) | Aucun contrat de traitement connu pour les bots | À soumettre au juriste : Telegram reçoit les adresses e-mail des comptes, le forfait et le pays déclaré | Émirats arabes unis (pays à confirmer) ; aucun mécanisme connu |
+| Telegram (notifications du propriétaire, depuis le 02/11/2026) | Aucun contrat de traitement connu pour les bots | À soumettre au juriste : Telegram reçoit les adresses e-mail des comptes (masquées depuis le 22/11/2026), le forfait et le pays déclaré | Émirats arabes unis (pays à confirmer) ; aucun mécanisme connu |
 
 | Resend et SendGrid/Twilio (réponses du SAV, si configurés à la place de Brevo, PR #75 du 05/11/2026) | Non récupéré | À récupérer seulement si l'un d'eux est activé. Conseil du 06/11/2026 : rester sur Brevo, déjà sous contrat | Registre DPF non relevé |
 | Gmail réservée au SAV (si activée, PR #75 du 05/11/2026) | Conditions de Google Workspace ou du compte | À vérifier : type de compte, et contrat de traitement applicable | Google LLC, DPF actif |

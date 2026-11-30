@@ -22,8 +22,9 @@ EUR-Lex : il n'a pas à être relu. Seuls comptent les deux écarts, les annexes
    en termes généraux, les décisions d'adéquation, les clauses types ou des mécanismes équivalents. Peut-on
    s'y appuyer en attendant, ou faut-il cesser d'utiliser ce prestataire tant que le contrat manque ?
 3. **Telegram.** Sans contrat de traitement connu, situé aux Émirats arabes unis d'après nos relevés, il reçoit
-   pour nos propres traitements les adresses e-mail des comptes et, si le SAV est activé, les demandes réduites
-   des correspondants. Hors de ce contrat, mais à risque : que devons-nous faire ?
+   pour nos propres traitements les adresses e-mail des comptes, masquées depuis le 22/11/2026 (première lettre et
+   domaine), le forfait et le pays déclaré et, si le SAV est activé, les demandes réduites des correspondants.
+   Hors de ce contrat, mais à risque : que devons-nous faire ?
 4. **Les services connectés par le client (annexe IV).** Nous traitons GitHub, ses CMS (WordPress, Ghost,
    PrestaShop, Wix, Webflow), Search Console, etc. comme ses prestataires, et non comme nos sous-traitants ultérieurs, lorsqu'il les a souscrits et que nous y
    accédons avec son autorisation. Cette qualification tient-elle ? De même, nous sortons de la liste l'API
@@ -45,16 +46,24 @@ EUR-Lex : il n'a pas à être relu. Seuls comptent les deux écarts, les annexes
 ## Une question hors du contrat de traitement
 
 9. **Les contenus produits par IA (règlement (UE) 2024/1689, article 50, applicable depuis le 2 août 2026).**
-   Noyaru rédige des articles et des corrections avec des modèles d'IA ; sur les plans qui l'incluent, il génère
-   aussi des illustrations d'articles avec un modèle d'OpenAI. Chaque illustration porte un marquage lisible par
-   machine (métadonnée IPTC « trainedAlgorithmicMedia »), sans mention visible ; les textes ne portent aucun
-   marquage. Le client relit chaque contenu avant sa mise en ligne, sauf s'il active la publication automatique,
-   et reste responsable de ce qu'il publie (CGU, articles 6 et 7). Sommes-nous « fournisseur » au sens du
-   paragraphe 2, et ce marquage suffit-il, y compris pour les textes ? Nos fonctions de rédaction d'articles
-  (septembre 2026) et d'illustrations (2 novembre 2026) ont été mises en service après le 2 août 2026 :
-  bénéficient-elles du délai du 2 décembre 2026 que le règlement (UE) 2026/1744 prévoit pour le marquage ?
-  Sinon, quel marquage est possible pour un texte ? Le client doit-il signaler lui-même ces
-   contenus à ses lecteurs, et devons-nous l'en avertir dans les CGU ?
+   Noyaru rédige des articles et des corrections avec des modèles d'IA et répond dans un assistant ; sur les plans
+   qui l'incluent, il génère aussi des illustrations d'articles avec un modèle d'OpenAI. Chaque illustration porte
+   un marquage lisible par machine (métadonnée IPTC « trainedAlgorithmicMedia »), sans mention visible. Pour les
+   textes, Noyaru n'ajoute aucun marquage propre : il s'appuie sur le filigrane que le fournisseur du modèle
+   principal, Anthropic, indique poser sur les sorties des modèles employés (page « How Claude marks AI-generated
+   content », lue le 30/11/2026), et n'envoie aucun réglage d'échantillonnage, qui le rendrait incertain. Une
+   annonce de la même société, en août 2026, parlait encore d'un déploiement progressif sur ses modèles
+   antérieurs. Un modèle d'OpenAI sert de secours ; selon OpenAI (annonce du 05/10/2026), le filigrane de texte de
+   son interface de programmation est un réglage à activer. Le client relit chaque contenu avant sa mise en ligne,
+   sauf s'il active la publication automatique, et reste responsable de ce qu'il publie (CGU, articles 6 et 7).
+
+   Sommes-nous « fournisseur » au sens du paragraphe 2, comme les lignes directrices de la Commission du
+   20 juillet 2026 le laissent penser ? Pouvons-nous nous appuyer sur le filigrane du fournisseur du modèle
+   (§ 74), et comment satisfaire à l'obligation de détection (§ 75 à 78) tant que l'outil d'Anthropic reste en
+   accès restreint ? Les articles exportés en HTML ou en Markdown appellent-ils en plus des métadonnées (code de
+   bonnes pratiques, mesure 1.1) ? Nos fonctions de rédaction (septembre 2026) et d'illustrations (2 novembre
+   2026) ont été mises en service après le 2 août 2026 : quelle est notre exposition pour la période écoulée ?
+   Le client doit-il signaler lui-même ces contenus à ses lecteurs, et devons-nous l'en avertir dans les CGU ?
 
 ## Ce que nous pouvons fournir
 
