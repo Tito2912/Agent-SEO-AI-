@@ -300,6 +300,28 @@ def stored_article(journey):
         return str(row.id)
 
 
+def test_cms_review_shows_the_passage_and_its_source_outside_of_the_publication_preview(journey, stored_article):
+    source = "https://example.invalid/pricing"
+    html = f'<p>The price is $19. <a href="{source}">Price list</a>.</p><p>Results are guaranteed.</p>'
+    with m.DB.session() as db:
+        row = CmsPublication(project_id=journey["project_id"], task_id=stored_article,
+            platform="wordpress", language="en", intent_key="editorial-review-test", state="prepared",
+            data={"article": {"title": "Bike Workshop", "html": html, "slug": "bike-workshop"}, "config": {}})
+        db.add(row)
+        db.commit()
+        publication_id = str(row.id)
+    path = f'/projects/{journey["slug"]}/content/publication/{publication_id}'
+    page = journey["client"].get(path + "?lang=en")
+    assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
+    assert all(text in page.text for text in ["Passages to review before publishing", "Pricing or free offer",
+                                             "Promise or guarantee", "Links cited in this passage"])
+    price, promise = page.context["editorial_review"]["passages"]
+    assert price["links"] == [{"url": source, "label": "Price list"}] and promise["links"] == []
+    preview = journey["client"].get(path + "/preview")
+    assert preview.text == html and "sandbox" in preview.headers["content-security-policy"]
+    assert journey["stranger"].get(path).status_code == 404
+
+
 def test_preparing_a_real_article_requires_separate_consent_to_retry_its_media(journey, stored_article, monkeypatch):
     image = BytesIO()
     Image.new("RGB", (8, 8)).save(image, format="WEBP")

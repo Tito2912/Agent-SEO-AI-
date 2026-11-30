@@ -236,6 +236,12 @@
         </div>
         <iframe id="c-a-apercu" sandbox title="{{ tr("Aperçu de l'article") }}"
                 style="width:100%;height:520px;border:1px solid var(--border, #333);border-radius:8px;background:#fff;"></iframe>
+        <section id="c-a-relecture" class="card" hidden aria-labelledby="c-a-relecture-titre">
+          <h3 id="c-a-relecture-titre">{{ tr("Passages à relire avant publication") }}</h3>
+          <p class="muted small">{{ tr("Relisez les passages signalés et vérifiez que les liens cités appuient le texte.") }}</p>
+          <ol id="c-a-passages"></ol>
+          <p id="c-a-autres-passages" class="muted small" hidden></p>
+        </section>
         <details class="screen-options"><summary>{{ tr("Lire le texte en Markdown") }}</summary><label for="c-a-source">{{ tr("Texte de la version sélectionnée") }}</label><textarea id="c-a-source" readonly rows="12"></textarea></details>
       </div>
     </section>
@@ -776,6 +782,47 @@
       var versionsBox = document.getElementById('c-versions');
       var versions = [];
       var courante = null;
+      var reperesEditoriaux = {{ {
+        "figure": tr("Chiffre ou date"),
+        "price": tr("Tarif ou gratuité"),
+        "promise": tr("Promesse ou garantie")
+      } | tojson }};
+      function montrerRelecture(relecture) {
+        var cadre = document.getElementById('c-a-relecture');
+        var liste = document.getElementById('c-a-passages');
+        var reste = document.getElementById('c-a-autres-passages');
+        var passages = (relecture || {}).passages || [];
+        liste.replaceChildren();
+        cadre.hidden = !passages.length;
+        passages.forEach(function (passage) {
+          var ligne = document.createElement('li');
+          var titre = document.createElement('strong');
+          var extrait = document.createElement('p');
+          titre.textContent = passage.checks.map(function (cle) { return reperesEditoriaux[cle]; }).join(' · ');
+          extrait.textContent = passage.text;
+          ligne.append(titre, extrait);
+          if (passage.links.length) {
+            var liens = document.createElement('p');
+            liens.className = 'muted small';
+            liens.style.overflowWrap = 'anywhere';
+            liens.append({{ tr("Liens cités dans ce passage") | tojson }});
+            passage.links.forEach(function (source) {
+              if (!/^https?:\/\//i.test(source.url)) return;
+              var lien = document.createElement('a');
+              lien.href = source.url;
+              lien.target = '_blank';
+              lien.rel = 'noopener noreferrer';
+              lien.textContent = source.label;
+              liens.append(' · ', lien);
+            });
+            ligne.append(liens);
+          }
+          liste.append(ligne);
+        });
+        var nombre = (relecture || {}).remaining || 0;
+        reste.hidden = !nombre;
+        reste.textContent = nombre ? fill({{ tr("Autres passages à relire dans le texte complet ({n})") | tojson }}, {n: nombre}) : '';
+      }
       function montrer(i) {
         courante = versions[i];
         Array.prototype.forEach.call(versionsBox.querySelectorAll('button'), function (b, j) {
@@ -789,6 +836,7 @@
         document.getElementById('c-a-notes').innerHTML = (courante.notes || []).map(function (n) {
           return '<li>' + esc(n) + '</li>';
         }).join('');
+        montrerRelecture(courante.editorial_review);
         /* Les images n'entrent dans l'apercu qu'en `data:` : l'iframe sans origine n'envoie pas
            le cookie de session, une adresse de l'API y serait refusee. */
         document.getElementById('c-a-apercu').srcdoc =

@@ -37,6 +37,11 @@ Le module technique Shopify reste en réserve et n’est exposé par aucun écra
 
 `/projects/<slug>/agent/results` : comparaison des métriques par page.
 
+L’aperçu d’un article dans Contenu et sa relecture avant publication CMS
+indiquent les passages qui mentionnent des chiffres, des tarifs ou des
+garanties. Chaque extrait reprend les liens présents dans ce même passage,
+afin que la personne qui relit puisse vérifier si la source appuie le texte.
+
 Les aperçus Chromium dans `previews/` emploient uniquement un compte et un site fictifs. Ils démontrent le rendu et le parcours local, pas une connexion CMS réelle. Le contenu de l’iframe d’aperçu a été chargé en sandbox.
 
 ## Avant activation publique

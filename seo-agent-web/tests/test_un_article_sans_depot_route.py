@@ -115,6 +115,31 @@ def test_l_article_se_RELIT_depuis_le_journal_sans_rien_couter(customer, plan, c
     assert 'data-ouvrir-article="%s"' % ecrit["id"] in page
 
 
+def test_l_apercu_et_la_relecture_du_journal_affichent_les_reperes_de_l_article(
+        customer, plan, crawl, monkeypatch) -> None:
+    client, slug, _pid, _uid = customer
+    monkeypatch.setattr(app_module, "_correction_ai_json", lambda **kw: {
+        "titre": "Le levier", "description": "Un exemple.", "slug": "levier",
+        "markdown": "Le tarif est de 19 €. [Grille publique](https://preuves.example/tarifs).",
+    })
+    response = _post(client, slug, sujet="Le levier", section="/fr/guides")
+    assert response.status_code == 200
+    article = response.json()
+    [version] = article["versions"]
+    [passage] = version["editorial_review"]["passages"]
+    assert passage["checks"] == ["figure", "price"]
+    assert passage["links"] == [{"url": "https://preuves.example/tarifs", "label": "Grille publique"}]
+    assert "Passages à relire" not in version["html"] and "Passages à relire" not in version["markdown"]
+    reread = client.get(f"/api/projects/{slug}/content/article/{article['id']}")
+    assert reread.json()["versions"] == article["versions"]
+    with app_module.DB.session() as db:
+        note = json.loads(db.get(app_module.IssueTask, article["id"]).note)
+    assert "editorial_review" not in note["versions"][0]
+    english = client.get(f"/projects/{slug}/content?lang=en")
+    assert 'id="c-a-relecture"' in english.text
+    assert "Passages to review before publishing" in english.text
+
+
 def test_l_article_d_un_AUTRE_projet_ne_se_lit_pas(customer, plan, crawl, modele) -> None:
     client, slug, _pid, uid = customer
     ecrit = _post(client, slug, sujet="Le levier", section="/fr/guides").json()

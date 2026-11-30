@@ -6,6 +6,25 @@
 <p>{{ tr("Destination") }} : {{ publication.data.config.destination_label or platform_label }} · {{ publication.data.article.slug }}</p>
 {% if err %}<p class="alert error" role="alert">{{ tr(err) }}</p>{% elif msg %}<p class="alert ok" role="status">{{ tr(msg) }}</p>{% endif %}
 <section class="card"><h2>{{ tr("Aperçu du texte") }}</h2><p class="muted">{{ tr("Le thème de votre site détermine sa mise en page finale. Vérifiez le texte, les liens et les informations métier.") }}</p><iframe title="{{ tr('Aperçu de l’article') }}" src="/projects/{{ slug }}/content/publication/{{ publication.id }}/preview" sandbox="" referrerpolicy="no-referrer" style="width:100%;min-height:420px;border:1px solid var(--border,#333);background:white"></iframe></section>
+{% if editorial_review and editorial_review.passages %}
+<section class="card" aria-labelledby="relecture-editoriale">
+  <h2 id="relecture-editoriale">{{ tr("Passages à relire avant publication") }}</h2>
+  <p class="muted small">{{ tr("Relisez les passages signalés et vérifiez que les liens cités appuient le texte.") }}</p>
+  {% set reperes = {"figure": "Chiffre ou date", "price": "Tarif ou gratuité", "promise": "Promesse ou garantie"} %}
+  <ol>
+    {% for passage in editorial_review.passages %}
+    <li>
+      <strong>{% for cle in passage.checks %}{{ tr(reperes[cle]) }}{% if not loop.last %} · {% endif %}{% endfor %}</strong>
+      <p>{{ passage.text }}</p>
+      {% if passage.links %}
+      <p class="muted small" style="overflow-wrap:anywhere">{{ tr("Liens cités dans ce passage") }}{% for source in passage.links %} · <a href="{{ source.url }}" target="_blank" rel="noopener noreferrer">{{ source.label }}</a>{% endfor %}</p>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% if editorial_review.remaining %}<p class="muted small">{{ tr("Autres passages à relire dans le texte complet ({n})", n=editorial_review.remaining) }}</p>{% endif %}
+</section>
+{% endif %}
 <section class="card">
 {% if publication.state == 'prepared' %}<h2>{{ tr("Enregistrer un brouillon") }}</h2><p>{{ tr("Le texte sera envoyé au CMS en brouillon. Sa publication demandera une confirmation séparée.") }}</p>
 <form method="post" action="/projects/{{ slug }}/content/publication/{{ publication.id }}/execute"><input type="hidden" name="_csrf" value="{{ request.state.csrf_token or '' }}"><input type="hidden" name="operation" value="create"><label><input type="checkbox" name="approved" value="true" required> {{ tr("J’ai relu ce contenu et sa destination.") }}</label><button class="btn primary">{{ tr("Enregistrer le brouillon dans mon CMS") }}</button></form>
