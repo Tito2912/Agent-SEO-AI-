@@ -838,9 +838,10 @@
         document.getElementById('c-a-desc-n').textContent = fill({{ tr("({n} caractères)")|tojson }}, {n: courante.description.length});
         document.getElementById('c-a-adresse').value = courante.adresse || courante.slug;
         document.getElementById('c-a-source').value = courante.markdown || '';
-        editLink.hidden = !articleId || !courante.code;
+        editLink.hidden = !articleId;
         if (editLink.hidden) editLink.removeAttribute('href');
-        else editLink.href = articleRoot + encodeURIComponent(articleId) + '/edit/' + encodeURIComponent(courante.code);
+        else editLink.href = articleRoot + encodeURIComponent(articleId) + '/edit/' +
+          encodeURIComponent(courante.code || {{ article_default_version | tojson }});
         document.getElementById('c-a-notes').innerHTML = (courante.notes || []).map(function (n) {
           return '<li>' + esc(n) + '</li>';
         }).join('');
@@ -896,13 +897,13 @@
         chargerImages(avecImages ? d.images : []);
         versionsBox.innerHTML = versions.map(function (v, i) {
           return '<button class="btn" type="button" data-version="' + i + '">' +
-            esc((v.code || v.langue || '?').toUpperCase()) + '</button>';
+            esc(v.code ? v.code.toUpperCase() : v.langue || {{ tr("Version principale") | tojson }}) + '</button>';
         }).join('');
         Array.prototype.forEach.call(versionsBox.querySelectorAll('button'), function (b) {
           b.addEventListener('click', function () { montrer(+b.dataset.version); });
         });
         articleBox.hidden = false;
-        montrer(Math.max(0, versions.findIndex(function (v) { return v.code === langue; })));
+        montrer(Math.max(0, versions.findIndex(function (v) { return (v.code || '') === langue; })));
         contentStage(3);
         var heading = articleBox.querySelector('h2');
         heading.focus({preventScroll:true});

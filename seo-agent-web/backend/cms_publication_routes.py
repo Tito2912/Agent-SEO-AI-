@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from dataclasses import asdict
 from datetime import datetime, timezone
-from urllib.parse import quote, urlencode
+from urllib.parse import urlencode
 import re
 from .cms_content_media import validate_image
 
@@ -145,7 +145,7 @@ def source_draft(m, request, slug, task_id, language, author, resolve_image=None
     if note is None:
         note = require_source_note(m, request, slug, task_id)
     versions = m._versions_servies(note.get("versions") or [], m._dimensions(note.get("images")))
-    version = next((v for v in versions if v.get("code") == language), None)
+    version = next((v for v in versions if (v.get("code") or "") == language), None)
     if version is None:
         raise workflow.PublicationError("language", "Cette version linguistique n’existe plus.")
     body = BeautifulSoup(version["html"], "html.parser")
@@ -229,8 +229,8 @@ def publication_home(request: Request, slug: str, platform: str = "wordpress", m
             note = json.loads(article.note or "{}")
         except ValueError:
             continue
-        versions.extend({"task_id": article.id, "language": v.get("code"), "title": v.get("titre"),
-                         "label": v.get("langue") or v.get("code")}
+        versions.extend({"task_id": article.id, "language": v.get("code") or "", "title": v.get("titre"),
+                         "label": v.get("langue") or v.get("code") or ""}
                         for v in note.get("versions", []) if isinstance(v, dict))
     try:
         _, meta = connection(m, project, platform)
@@ -361,9 +361,7 @@ def publication_review(request: Request, slug: str, publication_id: str, msg: st
     changed = (version or {}).get("editorial_revision") != row.data.get("editorial_revision")
     edit_url = ""
     if editable:
-        task = quote(row.task_id, safe="")
-        language = quote(row.language, safe="")
-        edit_url = f"/projects/{slug}/content/article/{task}/edit/{language}?" + urlencode({"publication": row.id})
+        edit_url = m._article_edit_path(slug, row.task_id, row.language) + "?" + urlencode({"publication": row.id})
     prepare_url = f"/projects/{slug}/content/publication?" + urlencode(
         {"platform": row.platform, "version": f"{row.task_id}|{row.language}"})
     response = m.templates.TemplateResponse("cms_publication_review.html", {
