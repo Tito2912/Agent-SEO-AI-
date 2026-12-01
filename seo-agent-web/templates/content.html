@@ -209,6 +209,13 @@
         </div>
       </div>
 
+      <section id="c-topic-overlap" class="card" hidden aria-labelledby="c-topic-overlap-title">
+        <h3 id="c-topic-overlap-title" tabindex="-1">{{ tr("Des pages traitent déjà d’un sujet proche") }}</h3>
+        <p class="muted small">{{ tr("Ces pages du dernier crawl ont des mots en commun avec votre sujet. Vérifiez si une mise à jour suffit.") }}</p>
+        <ul id="c-topic-overlap-pages"></ul>
+        <button class="btn" type="button" id="c-topic-overlap-continue">{{ tr("Continuer avec un nouveau brouillon") }}</button>
+      </section>
+
       <div id="c-status" class="muted" role="status" aria-live="polite" style="margin-top:10px;font-size:13px;"></div>
       {# Les etapes que le SERVEUR a franchies, lues pendant l'attente — pas une progression
          minutee qui mentirait des que GitHub ou le modele ralentit. #}
@@ -462,6 +469,11 @@
       var route = document.getElementById('c-route');
       var btn = document.getElementById('c-go');
       var box = document.getElementById('c-status');
+      var overlapPanel = document.getElementById('c-topic-overlap');
+      var overlapTitle = document.getElementById('c-topic-overlap-title');
+      var overlapMatches = document.getElementById('c-topic-overlap-pages');
+      var overlapFor = '';
+      var checkingOverlap = false;
       var touche = false;
       /* Les phrases traduites gardent leurs trous nommes ({n}, {title}...) : une valeur n'est
          jamais interpretee comme un motif de remplacement. */
@@ -726,11 +738,11 @@
         /* Une image encore en route ne partirait pas avec l'article : on attend qu'elle arrive. */
         var envois = document.getElementById('c-v-imports');
         var uploading = mode() === 'contenu' && Boolean(envois && envois.querySelector('.c-v-etat.muted'));
-        btn.disabled = drafting || missingCrawl || quota || unavailableRepo || uploading || Boolean(isPrepared) || Boolean(isUncertain);
-        var message = uploading ? {{ tr("Envoi des images en cours…")|tojson }} : isUncertain ? {{ tr("Le traitement peut continuer. Actualisez le suivi avant de relancer cette demande.")|tojson }} : isPrepared ? {{ tr("Votre brouillon est prêt à relire. Modifiez vos choix pour en préparer un autre.")|tojson }} : drafting ? {{ tr("Rédaction en cours : les choix sont conservés jusqu’à la réponse.")|tojson }} : quota ? {{ tr("Le solde affiché ne permet pas de rédiger toutes ces versions.")|tojson }} : missingCrawl ? {{ tr("Une analyse du site est nécessaire pour identifier ses rubriques.")|tojson }} : unavailableRepo ? (depotState === 'loading' ? {{ tr("Lecture des rubriques GitHub en cours…")|tojson }} : {{ tr("Le dépôt est indisponible. Vérifiez sa connexion ou choisissez « Contenu seul ».")|tojson }}) : {{ tr("Prêt à rédiger un brouillon, à relire avant publication.")|tojson }};
+        btn.disabled = drafting || checkingOverlap || missingCrawl || quota || unavailableRepo || uploading || Boolean(isPrepared) || Boolean(isUncertain);
+        var message = checkingOverlap ? {{ tr("Recherche de pages proches…")|tojson }} : uploading ? {{ tr("Envoi des images en cours…")|tojson }} : isUncertain ? {{ tr("Le traitement peut continuer. Actualisez le suivi avant de relancer cette demande.")|tojson }} : isPrepared ? {{ tr("Votre brouillon est prêt à relire. Modifiez vos choix pour en préparer un autre.")|tojson }} : drafting ? {{ tr("Rédaction en cours : les choix sont conservés jusqu’à la réponse.")|tojson }} : quota ? {{ tr("Le solde affiché ne permet pas de rédiger toutes ces versions.")|tojson }} : missingCrawl ? {{ tr("Une analyse du site est nécessaire pour identifier ses rubriques.")|tojson }} : unavailableRepo ? (depotState === 'loading' ? {{ tr("Lecture des rubriques GitHub en cours…")|tojson }} : {{ tr("Le dépôt est indisponible. Vérifiez sa connexion ou choisissez « Contenu seul ».")|tojson }}) : {{ tr("Prêt à rédiger un brouillon, à relire avant publication.")|tojson }};
         document.getElementById('c-readiness').textContent = message;
         var action = document.getElementById('c-prerequisite-action');
-        action.hidden = drafting || !(isPrepared || isUncertain || missingCrawl || quota || (unavailableRepo && depotState !== 'loading'));
+        action.hidden = drafting || checkingOverlap || !(isPrepared || isUncertain || missingCrawl || quota || (unavailableRepo && depotState !== 'loading'));
         action.href = isPrepared ? preparedLink : isUncertain ? '/projects/' + encodeURIComponent(slug) + '/content' : quota ? '/billing' : missingCrawl ? '/projects/' + encodeURIComponent(slug) : '/projects/' + encodeURIComponent(slug) + '/settings/crawl';
         action.textContent = isPrepared ? {{ tr("Relire le brouillon")|tojson }} : isUncertain ? {{ tr("Actualiser le suivi")|tojson }} : quota ? {{ tr("Voir le solde du forfait")|tojson }} : missingCrawl ? {{ tr("Lancer une analyse")|tojson }} : {{ tr("Vérifier GitHub")|tojson }};
       }
@@ -1134,12 +1146,102 @@
       sujet.addEventListener('input', resetCodeConsent);
       route.addEventListener('input', resetCodeConsent);
       resetCodeConsent();
-      btn.addEventListener('click', function () {
-        if (mode() === 'contenu') { redigerArticle(); return; }
+      function choicesReady() {
+        var s = (sujet.value || '').trim();
+        if (mode() === 'contenu') {
+          if (s) return true;
+          say({{ tr("Renseignez un sujet pour rédiger l’article.")|tojson }}, 'error');
+          sujet.focus();
+          return false;
+        }
         var consentement = document.getElementById('c-github-consent');
-        if (!consentement.checked) { say({{ tr("Cochez votre accord pour créer cette proposition sur GitHub.")|tojson }}, 'error'); consentement.focus(); return; }
-        var s = (sujet.value || '').trim(), r = (route.value || '').trim();
-        if (!s || !r) { say({{ tr("Renseignez un sujet et une adresse.")|tojson }}, 'error'); (!s ? sujet : route).focus(); return; }
+        if (!consentement.checked) {
+          say({{ tr("Cochez votre accord pour créer cette proposition sur GitHub.")|tojson }}, 'error');
+          consentement.focus();
+          return false;
+        }
+        if (s && (route.value || '').trim()) return true;
+        say({{ tr("Renseignez un sujet et une adresse.")|tojson }}, 'error');
+        (!s ? sujet : route).focus();
+        return false;
+      }
+
+      function closeTopicMatches() {
+        overlapFor = '';
+        overlapPanel.hidden = true;
+        overlapMatches.replaceChildren();
+      }
+
+      function showTopicMatches(pages) {
+        pages.forEach(function (page) {
+          if (!/^https?:\/\//i.test(page.url)) return;
+          var row = document.createElement('li');
+          var link = document.createElement('a');
+          link.href = page.url;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.textContent = page.title || page.url;
+          var words = document.createElement('small');
+          words.className = 'muted';
+          words.textContent = fill({{ tr("Mots en commun — {terms}")|tojson }}, {terms: page.shared_terms.join(', ')});
+          row.append(link, document.createElement('br'), words);
+          overlapMatches.append(row);
+        });
+        if (!overlapMatches.childElementCount) return false;
+        overlapPanel.hidden = false;
+        overlapTitle.focus();
+        return true;
+      }
+
+      function startDraft() {
+        closeTopicMatches();
+        if (mode() === 'contenu') redigerArticle();
+        else redigerGithub();
+      }
+
+      function discardStaleTopicMatches() {
+        if (overlapFor && overlapFor !== choiceStamp()) closeTopicMatches();
+      }
+
+      var composer = document.getElementById('content-compose');
+      composer.addEventListener('input', discardStaleTopicMatches);
+      composer.addEventListener('change', discardStaleTopicMatches);
+      document.getElementById('c-topic-overlap-continue').addEventListener('click', function () {
+        if (btn.disabled || overlapPanel.hidden) return;
+        if (overlapFor !== choiceStamp()) { closeTopicMatches(); return; }
+        if (choicesReady()) startDraft();
+      });
+
+      btn.addEventListener('click', function () {
+        if (btn.disabled || !choicesReady()) return;
+        var stamp = choiceStamp();
+        if (overlapFor === stamp) { overlapTitle.focus(); return; }
+        closeTopicMatches();
+        checkingOverlap = true;
+        say('');
+        availability();
+        var controller = new AbortController();
+        var timeout = setTimeout(function () { controller.abort(); }, 5000);
+        fetch('/api/projects/' + encodeURIComponent(slug) + '/content/topic-overlap', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+          body: JSON.stringify({ sujet: sujet.value, route: mode() === 'github' ? route.value : sectionSel.value })
+        })
+          .then(readResponse)
+          .catch(function () { return {}; })
+          .then(function (result) {
+            clearTimeout(timeout);
+            checkingOverlap = false;
+            availability();
+            if (choiceStamp() !== stamp || btn.disabled) return;
+            if (result.session_expired) { failure(result); return; }
+            if (result.ok && showTopicMatches(result.pages || [])) { overlapFor = stamp; return; }
+            if (choicesReady()) startDraft();
+          });
+      });
+
+      function redigerGithub() {
+        var consentement = document.getElementById('c-github-consent');
+        var s = sujet.value.trim(), r = route.value.trim();
         var langues = cochees();
         consentement.checked = false;
         writing(true);
@@ -1185,7 +1287,7 @@
             uncertain();
             say({{ tr("La connexion a été coupée pendant la rédaction, mais elle continue peut-être de notre côté. Rechargez cette page dans quelques minutes : si la pull request a été ouverte, elle apparaîtra dans « Pages proposées ». Ne relancez pas avant, vous risqueriez de payer deux fois.")|tojson }}, 'error');
           });
-      });
+      }
 
       /* Le mode automatique. */
       function valeur(id) { var el = document.getElementById(id); return el ? el.value : ''; }

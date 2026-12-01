@@ -36670,6 +36670,32 @@ def proposer_un_sujet(*, section: str, langue: str, titres_section: "list[str]",
     return proposition, ""
 
 
+class _ContentTopicBody(BaseModel):
+    sujet: str = ""
+    route: str = ""
+
+
+@app.post("/api/projects/{slug}/content/topic-overlap")
+def api_content_topic_overlap(request: Request, slug: str, body: _ContentTopicBody) -> JSONResponse:
+    """Compare a proposed subject with the last audit, without starting an article."""
+    project = _db_project_or_404(request, slug)
+    pages, _ = _own_pages_for_project(_runs_dir_pour_slug(request, slug), slug)
+    candidates = []
+    for page in pages:
+        url = str(page.get("final_url") or page.get("url") or "")
+        if (str(page.get("status_code")) != "200" or page.get("indexable") is False
+                or "noindex" in str(page.get("meta_robots") or "").lower()
+                or not _agent_project_page(project, url)):
+            continue
+        content_type = str(page.get("content_type") or "").split(";", 1)[0].strip().lower()
+        if content_type and content_type not in {"text/html", "application/xhtml+xml"}:
+            continue
+        candidates.append({**page, "url": url, "lang": page.get("served_lang") or page.get("lang")})
+    matches = competitors_mod.related_topic_pages(
+        body.sujet.strip()[:500], candidates, route=body.route[:2048], site_path=urlsplit(project.base_url).path)
+    return JSONResponse({"ok": True, "pages": matches}, headers={"Cache-Control": "no-store"})
+
+
 class _ContentSujetBody(BaseModel):
     section: str = ""
     deja: list[str] = []
@@ -40939,10 +40965,10 @@ except ImportError:
 app.include_router(cms_router)
 
 try:
-    from .agent_routes import router as agent_router
+    from .agent_routes import project_page as _agent_project_page, router as agent_router
     from .cms_publication_routes import router as cms_publication_router
 except ImportError:
-    from backend.agent_routes import router as agent_router
+    from backend.agent_routes import project_page as _agent_project_page, router as agent_router
     from backend.cms_publication_routes import router as cms_publication_router
 app.include_router(agent_router)
 app.include_router(cms_publication_router)
