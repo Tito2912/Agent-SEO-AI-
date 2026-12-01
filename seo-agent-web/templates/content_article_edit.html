@@ -4,7 +4,7 @@
 {% block content %}
 <div class="page-header">
   <h1>{{ tr("Modifier le brouillon") }}</h1>
-  <p class="muted">{{ project.site_name }} · {{ language|upper }}</p>
+  <p class="muted">{{ project.site_name }} · {{ language|upper if language else tr("Version principale") }}</p>
 </div>
 <section class="card">
   {% if error %}
