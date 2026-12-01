@@ -20671,7 +20671,7 @@ class _GithubConnectBody(BaseModel):
 
 
 @contextmanager
-def _project_settings_transaction(project_id: str):
+def _automation_settings_transaction(project_id: str):
     """Re-read the project under a short write lock; no provider calls run here."""
     with DB.session() as db:
         if db.bind.dialect.name == "sqlite":
@@ -20700,7 +20700,7 @@ def _journaliser_mode_auto(request: Request, action: str, slug: str, meta: dict[
 
 def _save_github_settings(request: Request, proj: Project, *, repo="", branch="main", mode="review", consent=False, disconnect=False, html_url=""):
     try:
-        with _project_settings_transaction(proj.id) as (db, project):
+        with _automation_settings_transaction(proj.id) as (db, project):
             previous = _project_github_cfg(project)
             settings = dict(project.settings) if isinstance(project.settings, dict) else {}
             target_changed = previous["repo"].casefold() != repo.casefold() or previous["branch"] != branch
@@ -37070,7 +37070,7 @@ def project_business_facts_save(request: Request, slug: str, revision: str = For
             error="Confirmez les informations métier pour les enregistrer.", status_code=422)
 
     changed = False
-    with _project_settings_transaction(str(project.id)) as (_db, row):
+    with _automation_settings_transaction(str(project.id)) as (_db, row):
         settings = dict(row.settings or {})
         previous = editorial_facts.record(settings)
         if values != editorial_facts.confirmed(settings) or (not values and editorial_facts.KEY in settings):
@@ -37942,7 +37942,7 @@ def _balayer_contenu_auto_sous_verrou(*, limit: int) -> dict[str, int]:
 
         run_id = None
         try:
-            with _project_settings_transaction(cand["id"]) as (db, p):
+            with _automation_settings_transaction(cand["id"]) as (db, p):
                 fresh = _reglages_contenu_auto(p.settings)
                 grant = automation_mandates.current_grant(db, p, "content_schedule")
                 if (not grant or fresh != auto or p.owner_user_id != cand["owner"]
@@ -38166,7 +38166,7 @@ def api_content_auto_settings(request: Request, slug: str, body: _ContentAutoBod
         )}, status_code=400)
 
     try:
-        with _project_settings_transaction(proj.id) as (db, p):
+        with _automation_settings_transaction(proj.id) as (db, p):
             reglages = dict(p.settings or {})
             avant = _reglages_contenu_auto(reglages)
             devient_auto = bool(body.enabled) and body.publication == "auto"
