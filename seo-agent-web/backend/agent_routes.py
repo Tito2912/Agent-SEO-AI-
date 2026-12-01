@@ -22,6 +22,8 @@ _EDITORIAL_KINDS = {"improve_existing", "new_content"}
 _OBSERVED_INTENTS = {"information", "comparison", "action", "mixed"}
 _CALENDAR_EVENT = "editorial_date"
 _REVIEW_EVENT = "intent_review"
+_CONVERSION_EVENT = "conversion_comparison"
+_PERIOD_FIELDS = ("before_start", "before_end", "after_start", "after_end")
 
 
 def app_module():
@@ -47,20 +49,102 @@ def project_page(project, value):
         return False
 
 
-@router.get("/projects/{slug}/agent/results")
-def agent_page_results(request: Request, slug: str, msg: str = "", err: str = ""):
+def _measurement_scope(event):
+    return (event.page_url, *(event.data.get(field) for field in _PERIOD_FIELDS))
+
+
+def _results_response(request, slug, project, *, msg="", err="", conversion_form=None, conversion_error=""):
     m = app_module()
-    project = m._db_project_or_404(request, slug)
     with m.DB.session() as db:
-        events = list(db.scalars(select(AgentPageEvent).where(AgentPageEvent.project_id == project.id,
-                                AgentPageEvent.kind == "search_comparison")
-                                .order_by(AgentPageEvent.created_at.desc()).limit(20)))
+        history = select(AgentPageEvent).where(AgentPageEvent.project_id == project.id)
+        history = history.order_by(AgentPageEvent.created_at.desc(), AgentPageEvent.id.desc()).limit(20)
+        events = list(db.scalars(history.where(AgentPageEvent.kind == "search_comparison")))
+        conversions = list(db.scalars(history.where(AgentPageEvent.kind == _CONVERSION_EVENT)))
         publications = list(db.scalars(select(CmsPublication).where(CmsPublication.project_id == project.id,
                                       CmsPublication.state == "published").order_by(CmsPublication.updated_at.desc()).limit(30)))
-    response = m.templates.TemplateResponse("agent_results.html", {"request": request, "project": project,
-            "slug": slug, "events": events, "publications": publications, "msg": msg, "err": err})
+
+    # Dates and page must match exactly. A refreshed Search Console report can share
+    # the same scope, so attach each saved conversion to just the first matching card.
+    search_by_scope = {}
+    for event in events:
+        search_by_scope.setdefault(_measurement_scope(event), event.id)
+    linked_conversions, standalone_conversions = {}, []
+    for conversion in conversions:
+        search_id = search_by_scope.get(_measurement_scope(conversion))
+        if search_id:
+            linked_conversions.setdefault(search_id, []).append(conversion)
+        else:
+            standalone_conversions.append(conversion)
+    response = m.templates.TemplateResponse("agent_results.html", {
+        "request": request, "project": project, "slug": slug, "events": events,
+        "publications": publications, "msg": msg, "err": err, "linked_conversions": linked_conversions,
+        "standalone_conversions": standalone_conversions, "conversion_form": conversion_form or {},
+        "conversion_error": conversion_error,
+    }, status_code=422 if conversion_error else 200)
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@router.get("/projects/{slug}/agent/results")
+def agent_page_results(request: Request, slug: str, msg: str = "", err: str = ""):
+    project = app_module()._db_project_or_404(request, slug)
+    return _results_response(request, slug, project, msg=msg, err=err)
+
+
+@router.post("/projects/{slug}/agent/results/conversions")
+def agent_record_conversions(
+    request: Request, slug: str, page_url: str = Form(default=""),
+    source: str = Form(default=""), metric: str = Form(default=""),
+    before_start: str = Form(default=""), before_end: str = Form(default=""),
+    after_start: str = Form(default=""), after_end: str = Form(default=""),
+    before_count: str = Form(default=""), after_count: str = Form(default=""),
+):
+    m = app_module()
+    project = m._db_project_or_404(request, slug)
+    form = {
+        "page_url": page_url, "source": source.strip(), "metric": metric.strip(),
+        "before_start": before_start, "before_end": before_end, "before_count": before_count,
+        "after_start": after_start, "after_end": after_end, "after_count": after_count,
+    }
+    error = _conversion_error(project, form)
+    if error:
+        return _results_response(request, slug, project, conversion_form=form, conversion_error=error)
+
+    identity = {field: form[field] for field in _PERIOD_FIELDS}
+    event_key = "conversion:" + digest({
+        **identity, "page_url": page_url, "source": form["source"].casefold(), "metric": form["metric"].casefold(),
+    })
+    data = {
+        **identity, "source": form["source"], "metric": form["metric"],
+        "before_count": int(before_count), "after_count": int(after_count),
+    }
+    with m.DB.session() as db:
+        _upsert_page_event(db, project.id, event_key, page_url, _CONVERSION_EVENT, data)
+        db.commit()
+    return RedirectResponse(m._path_with_flash(f"/projects/{slug}/agent/results",
+                            msg="Les conversions observées ont été enregistrées."), status_code=303)
+
+
+def _conversion_error(project, form):
+    if not project_page(project, form["page_url"]):
+        return "Choisissez une page appartenant à ce site."
+    labels = (form["source"], form["metric"])
+    if any(not (0 < len(label) <= 80 and label.isprintable()) for label in labels):
+        return "Indiquez le nom du rapport et celui de la conversion."
+    date_error = "Choisissez deux périodes terminées de même durée, sans chevauchement."
+    date_values = tuple(form[field] for field in _PERIOD_FIELDS)
+    if any(not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value) for value in date_values):
+        return date_error
+    try:
+        start_before, end_before, start_after, end_after = map(date.fromisoformat, date_values)
+    except ValueError:
+        return date_error
+    if (not start_before <= end_before < start_after <= end_after < datetime.now(timezone.utc).date()
+            or end_before - start_before != end_after - start_after):
+        return date_error
+    if any(not re.fullmatch(r"[0-9]{1,10}", form[field]) for field in ("before_count", "after_count")):
+        return "Saisissez un total entier de 0 à 9 999 999 999 pour chaque période."
+    return ""
 
 
 @router.post("/projects/{slug}/agent/results")
@@ -300,17 +384,20 @@ def agent_editorial(request: Request, slug: str, action_key: str = Form(default=
              "date": datetime.now(timezone.utc).date().isoformat()})
     with m.DB.session() as db:
         # Review and date have separate rows so submissions never overwrite each other.
-        insert = postgres_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
-        statement = insert(AgentPageEvent).values(
-            project_id=project.id, event_key=f"{kind}:{action_key}", page_url=action["page_url"],
-            kind=kind, data=data,
-        )
-        db.execute(statement.on_conflict_do_update(
-            index_elements=["project_id", "event_key"],
-            set_={"data": statement.excluded.data, "page_url": statement.excluded.page_url},
-        ))
+        _upsert_page_event(db, project.id, f"{kind}:{action_key}", action["page_url"], kind, data)
         db.commit()
     return redirect(m, slug, msg=msg)
+
+
+def _upsert_page_event(db, project_id, event_key, page_url, kind, data):
+    insert = postgres_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
+    statement = insert(AgentPageEvent).values(
+        project_id=project_id, event_key=event_key, page_url=page_url, kind=kind, data=data,
+    )
+    db.execute(statement.on_conflict_do_update(
+        index_elements=["project_id", "event_key"],
+        set_={"data": statement.excluded.data, "page_url": statement.excluded.page_url},
+    ))
 
 
 @router.post("/projects/{slug}/agent/context")
