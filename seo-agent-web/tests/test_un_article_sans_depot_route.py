@@ -194,6 +194,31 @@ def test_la_correction_du_brouillon_met_a_jour_la_langue_choisie_sans_rediger_de
     assert "price" in passage["checks"] and passage["links"][0]["url"] == "https://example.invalid/prices"
 
 
+def test_le_brouillon_sans_code_de_langue_est_editable(customer, plan, crawl, modele):
+    client, slug, _pid, _uid = customer
+    created = _post(client, slug, sujet="Réparer un vélo", section="/fr/guides").json()
+    task_id = created["id"]
+    with app_module.DB.session() as db:
+        row = db.get(app_module.IssueTask, task_id)
+        note = json.loads(row.note)
+        note["versions"][0].update(code="", langue="")
+        row.note = json.dumps(note, ensure_ascii=False)
+        db.commit()
+
+    content = client.get(f"/projects/{slug}/content")
+    assert 'courante.code || "_default"' in content.text
+    assert "Version principale" in content.text
+    path = f"/projects/{slug}/content/article/{task_id}/edit/_default"
+    page = client.get(path)
+    assert page.status_code == 200 and "Version principale" in page.text
+    saved = client.post(path, data={"_csrf": client.cookies.get(app_module._CSRF_COOKIE_NAME),
+        "revision": page.context["revision"], "title": "Le guide de l’atelier",
+        "markdown": "Le kit coûte 19 €."}, follow_redirects=False)
+    assert saved.status_code == 303 and "version=&brouillon=enregistre" in saved.headers["location"]
+    [version] = client.get(f"/api/projects/{slug}/content/article/{task_id}").json()["versions"]
+    assert version["code"] == "" and "Le kit coûte 19 €." in version["html"]
+
+
 def test_l_article_d_un_AUTRE_projet_ne_se_lit_pas(customer, plan, crawl, modele) -> None:
     client, slug, _pid, uid = customer
     ecrit = _post(client, slug, sujet="Le levier", section="/fr/guides").json()

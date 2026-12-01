@@ -36717,17 +36717,23 @@ def _version_d_article(note: dict[str, Any], language: str) -> dict[str, Any] | 
     versions = note.get("versions")
     if not isinstance(versions, list):
         return None
-    return next((v for v in versions if isinstance(v, dict) and v.get("code") == language), None)
+    return next((v for v in versions if isinstance(v, dict) and (v.get("code") or "") == language), None)
 
 
 _ARTICLE_EDIT_TITLE_MAX = 255
 _ARTICLE_EDIT_MARKDOWN_MAX = 80_000
+_ARTICLE_DEFAULT_VERSION = "_default"
+
+
+def _article_edit_path(slug: str, task_id: str, language: str) -> str:
+    version = quote(language, safe="") if language else _ARTICLE_DEFAULT_VERSION
+    return f"/projects/{slug}/content/article/{quote(task_id, safe='')}/edit/{version}"
 
 
 def _article_edit_paths(project: Project, slug: str, task_id: str, language: str,
                         publication_id: str) -> tuple[str, str, str]:
     content_path = f"/projects/{slug}/content"
-    editor_path = f"{content_path}/article/{quote(task_id, safe='')}/edit/{quote(language, safe='')}"
+    editor_path = _article_edit_path(slug, task_id, language)
     article_path = content_path + "?" + urlencode({"article": task_id, "version": language})
     if not publication_id:
         return editor_path, article_path, article_path + "&brouillon=enregistre"
@@ -36758,6 +36764,8 @@ def _article_editor_page(request: Request, project: Project, slug: str, language
 
 @app.get("/projects/{slug}/content/article/{task_id}/edit/{language}", response_class=HTMLResponse)
 def article_edit(request: Request, slug: str, task_id: str, language: str, publication: str = "") -> HTMLResponse:
+    if language == _ARTICLE_DEFAULT_VERSION:
+        language = ""
     project = _db_project_or_404(request, slug)
     note = _note_d_article(request, slug, task_id) or {}
     version = _version_d_article(note, language)
@@ -36774,6 +36782,8 @@ def article_edit(request: Request, slug: str, task_id: str, language: str, publi
 def article_edit_save(request: Request, slug: str, task_id: str, language: str, publication: str = "",
                       title: str = Form(default=""), markdown: str = Form(default=""),
                       revision: str = Form(default="")) -> Response:
+    if language == _ARTICLE_DEFAULT_VERSION:
+        language = ""
     project = _db_project_or_404(request, slug)
     paths = _article_edit_paths(project, slug, task_id, language, publication)
     title = title.strip()
@@ -37143,6 +37153,7 @@ def project_content(request: Request, slug: str) -> HTMLResponse:
             "tons_article": [(k, v[0]) for k, v in _TONS_ARTICLE.items()],
             "langues_crawl": langues_crawl,
             "articles": articles,
+            "article_default_version": _ARTICLE_DEFAULT_VERSION,
             "illustrations_permises": (visuels.MAX_VISUELS_IA if est_admin
                                        else billing.illustrations_par_article(plan_key)),
             "slash_final": slash_final,

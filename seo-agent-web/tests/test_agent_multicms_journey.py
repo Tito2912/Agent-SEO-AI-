@@ -322,7 +322,15 @@ def test_cms_review_shows_the_passage_and_its_source_outside_of_the_publication_
     assert journey["stranger"].get(path).status_code == 404
 
 
-def test_correcting_a_prepared_cms_draft_reopens_the_review_with_a_new_snapshot(journey, stored_article, monkeypatch):
+@pytest.mark.parametrize("language", ["fr", ""], ids=["named-language", "legacy-default"])
+def test_correcting_a_prepared_cms_draft_reopens_the_review_with_a_new_snapshot(journey, stored_article, monkeypatch, language):
+    if not language:
+        with m.DB.session() as db:
+            row = db.get(IssueTask, stored_article)
+            note = json.loads(row.note)
+            note["versions"][0].pop("code")
+            row.note = json.dumps(note, ensure_ascii=False)
+            db.commit()
     calls = []
 
     def connection(*args):
@@ -340,7 +348,7 @@ def test_correcting_a_prepared_cms_draft_reopens_the_review_with_a_new_snapshot(
     monkeypatch.setattr(routes, "get_adapter", lambda *args, **kw: SimpleNamespace(
         validate_draft=lambda draft: None, create_draft=unexpected_create))
     client = journey["client"]
-    selection = {"platform": "wordpress", "version": stored_article + "|fr"}
+    selection = {"platform": "wordpress", "version": f"{stored_article}|{language}"}
     original = post(journey, "content/publication/prepare", **selection)
     review_path = original.headers["location"]
     review = client.get(review_path)
@@ -349,7 +357,9 @@ def test_correcting_a_prepared_cms_draft_reopens_the_review_with_a_new_snapshot(
     editor = client.get(edit_path)
     assert "Modifier le brouillon" in review.text and editor.status_code == 200
     assert journey["stranger"].get(edit_path).status_code == 404
-    assert client.get(edit_path.replace("/edit/fr", "/edit/en")).status_code == 404
+    edit_language = language or "_default"
+    assert f"/edit/{edit_language}?" in edit_path
+    assert client.get(edit_path.replace(f"/edit/{edit_language}?", "/edit/en?")).status_code == 404
     saved = client.post(edit_path, data={"_csrf": csrf(journey), "revision": editor.context["revision"],
         "title": "Entretenir le vélo à l’atelier",
         "markdown": "Le kit coûte 19 €. [Grille tarifaire](https://atelier.example/tarifs)."},
@@ -357,7 +367,7 @@ def test_correcting_a_prepared_cms_draft_reopens_the_review_with_a_new_snapshot(
     assert saved.status_code == 303 and calls == ["check"]
     next_page = client.get(saved.headers["location"])
     assert "Brouillon enregistré." in next_page.text
-    assert f'value="{stored_article}|fr" selected' in next_page.text
+    assert f'value="{stored_article}|{language}" selected' in next_page.text
 
     old = client.get(review_path)
     assert "Préparer un nouvel aperçu" in old.text and "Enregistrer le brouillon dans mon CMS" not in old.text
