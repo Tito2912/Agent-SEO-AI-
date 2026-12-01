@@ -129,7 +129,7 @@ try:
     from . import cms_consent
     from . import automation_mandates
     from . import cms_publication
-    from . import editorial_review
+    from . import editorial_review, editorial_facts
 except ImportError:
     # When running from inside this folder (`uvicorn app:app`) or with `--app-dir seo-agent-web/backend`.
     import billing  # type: ignore
@@ -164,6 +164,7 @@ except ImportError:
     import cms_consent  # type: ignore
     from backend import automation_mandates, cms_publication
     import editorial_review
+    import editorial_facts
 
 # Le message `error` d'une reponse JSON suit la langue du client (voir backend/i18n.py).
 JSONResponse = i18n.JSONResponse
@@ -25971,6 +25972,7 @@ def rediger_une_page(
     slug_sur_le_modele: str = "", sortie: dict[str, str] | None = None,
     reference: str = "", langue_reference: str = "",
     style: "dict[str, str] | None" = None,
+    confirmed_facts: dict[str, str] | None = None,
 ) -> tuple[str, str]:
     """Le contenu du fichier a creer, ou ("", raison du refus).
 
@@ -26034,7 +26036,11 @@ def rediger_une_page(
     # Une traduction allemande est plus longue que son original francais : le plafond qui suffit
     # a une page ecrite depuis le sujet peut tronquer sa traduction, et un JSON tronque ne rend
     # rien d'exploitable.
-    out = _correction_ai_json(system=_SYSTEME_REDACTION, user_msg=demande,
+    system = _SYSTEME_REDACTION
+    if confirmed_facts is not None:
+        system += editorial_facts.DRAFT_RULE
+        demande += editorial_facts.context(confirmed_facts)
+    out = _correction_ai_json(system=system, user_msg=demande,
                               max_tokens=_plafond_de_tokens(style, traduction=bool(reference)),
                               model_override=model_override)
     if sortie is not None:
@@ -34725,6 +34731,7 @@ def _preparer_la_page(*, lire_fichier: "Callable[[str], tuple[str, str] | None]"
                       adresse_depuis_le_titre: bool = False,
                       reference: str = "", langue_reference: str = "",
                       style: "dict[str, str] | None" = None,
+                      confirmed_facts: dict[str, str] | None = None,
                       ) -> dict[str, Any]:
     """Tout ce qu'une page demande AVANT la moindre ecriture. Ne touche pas au depot.
 
@@ -34785,7 +34792,8 @@ def _preparer_la_page(*, lire_fichier: "Callable[[str], tuple[str, str] | None]"
         site_name=site_name, url_de_la_page="" if adresse_depuis_le_titre else url_de_la_page,
         notes=notes_redaction, sortie=sortie,
         slug_sur_le_modele=soeur_slug if adresse_depuis_le_titre else "",
-        reference=reference, langue_reference=langue_reference, style=style)
+        reference=reference, langue_reference=langue_reference, style=style,
+        confirmed_facts=confirmed_facts)
     if refus:
         return {"ok": False, "status": 422, "error": refus}
     titre_neuf = (_find_head_text_value(contenu, "title") or ("", ""))[1]
@@ -34945,7 +34953,8 @@ def _preparer_les_pages(*, lire_fichier: "Callable[[str], tuple[str, str] | None
                         all_paths: list[str], sujet: str, route: str, langues: list[str],
                         base_url: str, site_name: str, slug: str,
                         suivi: "Callable[[str], None]" = _sans_suivi,
-                        style: "dict[str, str] | None" = None) -> dict[str, Any]:
+                        style: "dict[str, str] | None" = None,
+                        confirmed_facts: dict[str, str] | None = None) -> dict[str, Any]:
     """Les plans de TOUTES les versions d'une page, ou le refus de la premiere qui echoue.
 
     RIEN N'EST ECRIT TANT QUE TOUT N'EST PAS PRET. Decide le 27/09/2026 : une seule pull request
@@ -35038,7 +35047,7 @@ def _preparer_les_pages(*, lire_fichier: "Callable[[str], tuple[str, str] | None
         site_name=site_name, slug=slug, langue=langue_source,
         soeur_imposee=soeur_famille,
         soeur_slug_imposee=route_de.get(soeur_famille, "").rstrip("/").rsplit("/", 1)[-1]
-        if soeur_famille else "", style=style)
+        if soeur_famille else "", style=style, confirmed_facts=confirmed_facts)
     if not principal.get("ok"):
         return principal
     # MEME SEULE, UNE PAGE NEUVE D'UN SITE MULTILINGUE DOIT PORTER SA PROPRE CLE. Le modele
@@ -35131,7 +35140,8 @@ def _proposer_une_page(user: Any, *, project_id: str, site_name: str, slug: str,
                        suivi: "Callable[[str], None]" = _sans_suivi,
                        style: "dict[str, str] | None" = None,
                        fusion_auto: bool = False,
-                       publication: str = "") -> dict[str, Any]:
+                       publication: str = "",
+                       confirmed_facts: dict[str, str] | None = None) -> dict[str, Any]:
     """Ecrit la page, la lie, ouvre la PR brouillon, enregistre la tache et debite l'article.
 
     `langues` ajoute des TRADUCTIONS a la page de `route` : toutes preparees avant la premiere
@@ -35174,7 +35184,8 @@ def _proposer_une_page(user: Any, *, project_id: str, site_name: str, slug: str,
         lire_fichier=_lire_du_depot(owner=owner, repo_name=repo_name, branch=branch,
                                     token=token),
         all_paths=all_paths, sujet=sujet, route=route, langues=list(langues or []),
-        base_url=base_url, site_name=site_name, slug=slug, suivi=suivi, style=style)
+        base_url=base_url, site_name=site_name, slug=slug, suivi=suivi, style=style,
+        confirmed_facts=confirmed_facts)
     if not prepare.get("ok"):
         return prepare
     plans: list[dict[str, Any]] = list(prepare["plans"])
@@ -35445,13 +35456,17 @@ def api_content_draft(request: Request, slug: str, body: _ContentDraftBody) -> J
     if not _github_branch_allowed(branch):
         return JSONResponse({"ok": False, "error": "Branche GitHub invalide."}, status_code=400)
 
+    facts = editorial_facts.confirmed(proj.settings)
+    approval_content = {"subject": sujet, "route": route, "languages": list(body.langues), "style": style}
+    if facts:
+        approval_content["business_facts"] = facts
     try:
         with DB.session() as db:
             approval_project, actor = cms_publication.require_actor(db, str(proj.id), str(user.id))
             receipt = cms_consent.capture(db, project=approval_project, actor=actor,
                 operation="github_content_draft",
-                content_digest=hashlib.sha256(json.dumps({"subject": sujet, "route": route,
-                    "languages": list(body.langues), "style": style}, sort_keys=True, ensure_ascii=False).encode()).hexdigest(),
+                content_digest=hashlib.sha256(json.dumps(
+                    approval_content, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest(),
                 targets={"platform": "github", "repo": cfg["repo"], "branch": branch,
                          "url": cms_consent.public_url(urljoin(str(proj.base_url), route)), "languages": list(body.langues)})
             db.commit()
@@ -35469,7 +35484,8 @@ def api_content_draft(request: Request, slug: str, body: _ContentDraftBody) -> J
         slug=slug, sujet=sujet, route=route, base_url=str(proj.base_url or ""),
         owner=owner, repo_name=repo_name, branch=branch, token=token,
         langues=list(body.langues),
-        suivi=_ouvrir_suivi(body.suivi, slug=slug, user_id=str(user.id)), style=style)
+        suivi=_ouvrir_suivi(body.suivi, slug=slug, user_id=str(user.id)), style=style,
+        confirmed_facts=facts)
     with DB.session() as db:
         cms_consent.record_result(db, manual_receipt_id, remote_id=out.get("task_id"), remote_url=out.get("pr_url"))
         db.commit()
@@ -35710,6 +35726,7 @@ def rediger_un_article(
     style: "dict[str, str] | None" = None,
     demande_visuels: "dict[str, Any] | None" = None,
     graphiques_a_traduire: "dict[int, dict[str, Any]] | None" = None,
+    confirmed_facts: dict[str, str] | None = None,
 ) -> tuple[dict[str, Any], str]:
     """Un article {titre, description, slug, markdown}, ou ({}, raison du refus).
 
@@ -35773,7 +35790,11 @@ def rediger_un_article(
     if demande_visuels and not reference:
         demande += _consigne_de_visuels(demande_visuels)
         images_jointes = [i["modele"] for i in (demande_visuels.get("imports") or []) if i.get("modele")]
-    out = _correction_ai_json(system=_SYSTEME_ARTICLE, user_msg=demande,
+    system = _SYSTEME_ARTICLE
+    if confirmed_facts is not None:
+        system += editorial_facts.DRAFT_RULE
+        demande += editorial_facts.context(confirmed_facts)
+    out = _correction_ai_json(system=system, user_msg=demande,
                               max_tokens=_plafond_de_tokens(style, traduction=bool(reference)),
                               model_override=model_override, images=images_jointes or None) or {}
     article: dict[str, Any] = {k: str(out.get(k) or "").strip()
@@ -36084,7 +36105,8 @@ def _preparer_des_articles(*, pages: "list[dict[str, Any]]", sujet: str, section
                            model_override: str = "",
                            suivi: "Callable[[str], None]" = _sans_suivi,
                            style: "dict[str, str] | None" = None,
-                           demande_visuels: "dict[str, Any] | None" = None) -> dict[str, Any]:
+                           demande_visuels: "dict[str, Any] | None" = None,
+                           confirmed_facts: dict[str, str] | None = None) -> dict[str, Any]:
     """Toutes les versions d'un article, ou le refus de la premiere qui echoue. N'ecrit rien.
 
     `pages` sort de `_pages_du_crawl`. `section` est celle ou la version PRINCIPALE sera
@@ -36148,7 +36170,8 @@ def _preparer_des_articles(*, pages: "list[dict[str, Any]]", sujet: str, section
             reference=reference, langue_reference=_code(langue_source),
             model_override=model_override, style=style,
             demande_visuels=None if reference or not demande_visuels else demande,
-            graphiques_a_traduire=graphiques)
+            graphiques_a_traduire=graphiques,
+            confirmed_facts=None if reference else confirmed_facts)
         if refus:
             return {"ok": False, "status": 422,
                     "error": "version %s : %s" % (_code(cle) or "principale", refus)}
@@ -36515,6 +36538,7 @@ def api_content_article(request: Request, slug: str, body: _ContentArticleBody) 
                                  section=section, langues=list(body.langues),
                                  site_name=str(proj.site_name or slug),
                                  suivi=suivi, style=style, demande_visuels=demande_visuels,
+                                 confirmed_facts=editorial_facts.confirmed(proj.settings),
                                  **({"site_sans_modele": proj.base_url} if body.sans_modele else {}))
     if not out.get("ok"):
         return JSONResponse({"ok": False, "error": out.get("error")},
@@ -37048,6 +37072,61 @@ def _dire_creneau(creneau: "datetime | None", auto: dict[str, Any], *, maintenan
         fuseau=i18n.tr_current(dict(_FUSEAUX_AUTO).get(auto["fuseau"], auto["fuseau"])))
 
 
+def _business_facts_page(request: Request, project: Project, slug: str, values: dict[str, str],
+                         revision: str, *, msg: str = "", error: str = "",
+                         conflict: bool = False, status_code: int = 200) -> HTMLResponse:
+    return templates.TemplateResponse("content_business_facts.html", {
+        "request": request, "project": project, "slug": slug, "fields": editorial_facts.FIELDS,
+        "max_length": editorial_facts.MAX_LENGTH, "values": values, "revision": revision,
+        "msg": msg, "error": error, "conflict": conflict,
+    }, status_code=status_code, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/projects/{slug}/content/business-facts", response_class=HTMLResponse)
+def project_business_facts(request: Request, slug: str, msg: str = "") -> HTMLResponse:
+    project = _db_project_or_404(request, slug)
+    return _business_facts_page(request, project, slug, editorial_facts.confirmed(project.settings),
+        cms_publication.digest(editorial_facts.record(project.settings)), msg=msg)
+
+
+@app.post("/projects/{slug}/content/business-facts")
+def project_business_facts_save(request: Request, slug: str, revision: str = Form(default=""),
+                                confirmed: bool = Form(default=False), offres: str = Form(default=""),
+                                tarifs: str = Form(default=""), realisations: str = Form(default=""),
+                                garanties: str = Form(default="")) -> Response:
+    project = _db_project_or_404(request, slug)
+    values = {key: text.replace("\r\n", "\n").replace("\r", "\n").strip() for key, text in {
+        "offres": offres, "tarifs": tarifs, "realisations": realisations, "garanties": garanties,
+    }.items() if text.strip()}
+    if any(len(value) > editorial_facts.MAX_LENGTH or "\x00" in value for value in values.values()):
+        return _business_facts_page(request, project, slug, values, revision,
+            error="Vérifiez la longueur des informations métier.", status_code=422)
+    if values and not confirmed:
+        return _business_facts_page(request, project, slug, values, revision,
+            error="Confirmez les informations métier pour les enregistrer.", status_code=422)
+
+    changed = False
+    with _automation_settings_transaction(str(project.id)) as (_db, row):
+        settings = dict(row.settings or {})
+        previous = editorial_facts.record(settings)
+        if values != editorial_facts.confirmed(settings) or (not values and editorial_facts.KEY in settings):
+            if revision != cms_publication.digest(previous):
+                return _business_facts_page(request, project, slug, values, revision,
+                    error="Ces informations ont changé depuis l’ouverture de la fiche.",
+                    conflict=True, status_code=409)
+            if values:
+                settings[editorial_facts.KEY] = {"values": values, "confirmed_by": str(request.state.user.id),
+                    "confirmed_at": datetime.now(timezone.utc).isoformat()}
+            else:
+                del settings[editorial_facts.KEY]
+            row.settings = settings
+            changed = True
+    if changed:
+        _audit_log(request, action="content.business_facts", status="ok", target_type="project", target_id=slug)
+    path = f"/projects/{slug}/content/business-facts"
+    return RedirectResponse(_path_with_flash(path, msg="Informations métier enregistrées."), status_code=303)
+
+
 @app.get("/projects/{slug}/content", response_class=HTMLResponse)
 def project_content(request: Request, slug: str) -> HTMLResponse:
     """L'ecran d'ou part une page neuve, et le journal de celles deja proposees.
@@ -37158,6 +37237,7 @@ def project_content(request: Request, slug: str) -> HTMLResponse:
                         "base_url": proj_row.base_url},
             "slug": slug,
             "has_access": acces,
+            "has_confirmed_facts": bool(editorial_facts.confirmed(proj_row.settings)),
             "plan_key": plan_key,
             "restant": restant,
             "github_cfg": _project_github_cfg(proj_row),

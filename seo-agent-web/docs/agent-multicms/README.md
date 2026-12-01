@@ -68,6 +68,8 @@ Le réseau de backlinks et la multiplication des plateformes ne sont pas des ré
 
 Dans Contenu ou depuis un aperçu CMS préparé, « Modifier le brouillon » ouvre le titre visible et le texte Markdown de la langue choisie. L’enregistrement actualise l’article dans Noyaru. Repréparez l’aperçu CMS à partir de cette version pour la relire avant de donner votre accord. Si quelqu’un a enregistré une autre correction entre-temps, ouvrez la version enregistrée avant de reporter vos changements.
 
+Dans Contenu, « Informations métier » permet de confirmer les offres, tarifs, réalisations et garanties de ce projet. Les informations confirmées alimentent la rédaction à la demande dans les modes Contenu seul et proposition GitHub. Relisez dans le brouillon les montants, conditions et limites qui ont été repris.
+
 ## Contrats et validation
 
 Voir `CONTRAT-ADAPTATEURS.md`, `TRANSPORT.md`, `STRATEGIE-MESURES.md`, `GSC-PAR-PAGE.md` et le rapport `VALIDATION.md`.

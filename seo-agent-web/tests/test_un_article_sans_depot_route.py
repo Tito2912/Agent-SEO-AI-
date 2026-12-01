@@ -58,6 +58,54 @@ def _post(client, slug, **body):
                        headers={app_module._CSRF_HEADER_NAME: token})
 
 
+def test_la_fiche_metier_confirmee_alimente_uniquement_les_articles_du_projet(
+        customer, plan, crawl, modele):
+    client, slug, project_id, user_id = customer
+    path = f"/projects/{slug}/content/business-facts"
+    page = client.get(path + "?lang=en")
+    assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
+    assert "Business information" in page.text and "Prices and terms" in page.text
+    form = {"_csrf": client.cookies.get(app_module._CSRF_COOKIE_NAME), "revision": page.context["revision"],
+            "offres": "Réparation des vélos à l’atelier.", "tarifs": "Forfait entretien à 49 € TTC."}
+
+    unconfirmed = client.post(path, data=form, follow_redirects=False)
+    assert unconfirmed.status_code == 422 and unconfirmed.context["values"]["tarifs"] == form["tarifs"]
+    rejected = client.post(path, data={**form, "tarifs": "x" * 901, "confirmed": "true"}, follow_redirects=False)
+    assert rejected.status_code == 422
+    with app_module.DB.session() as db:
+        assert "editorial_facts" not in db.get(Project, project_id).settings
+    saved = client.post(path, data={**form, "confirmed": "true"}, follow_redirects=False)
+    assert saved.status_code == 303 and not plan["debits"]
+    recorded = client.get(saved.headers["location"])
+    assert recorded.context["values"]["tarifs"] == form["tarifs"]
+    assert client.post(path, data={**form, "confirmed": "true", "tarifs": "Ancienne saisie."},
+                       follow_redirects=False).status_code == 409
+    assert "Confirmed for this project" in client.get(f"/projects/{slug}/content?lang=en").text
+
+    with app_module.DB.session() as db:
+        settings = db.get(Project, project_id).settings
+        fact_record = settings["editorial_facts"]
+        assert fact_record["confirmed_by"] == user_id and fact_record["confirmed_at"]
+        assert settings["github_repo"] == "client/site.fr"
+        other_slug = f"other-{uuid.uuid4().hex[:8]}"
+        db.add(Project(owner_user_id=user_id, slug=other_slug, site_name="Autre atelier",
+                       base_url="https://autre.example/"))
+        db.commit()
+
+    assert _post(client, slug, sujet="Entretien du vélo", section="/fr/guides",
+                 confirmed_facts={"tarifs": "Tarif injecté"}).status_code == 200
+    assert form["tarifs"] in modele["fr"] and "Tarif injecté" not in modele["fr"]
+    assert _post(client, other_slug, sujet="Entretien du vélo", section="/fr/guides").status_code == 200
+    assert form["tarifs"] not in modele["fr"] and "aucune information métier confirmée" in modele["fr"]
+
+    cleared = client.post(path, data={"_csrf": form["_csrf"], "revision": recorded.context["revision"]},
+                          follow_redirects=False)
+    assert cleared.status_code == 303
+    assert client.get(path).context["values"] == {}
+    with app_module.DB.session() as db:
+        assert "editorial_facts" not in db.get(Project, project_id).settings
+
+
 def test_sans_CRAWL_rien_n_est_redige_ni_debite(customer, plan, modele, monkeypatch) -> None:
     client, slug, _pid, _uid = customer
     monkeypatch.setattr(app_module, "_own_pages_for_project", lambda runs_dir, slug: ([], ""))
