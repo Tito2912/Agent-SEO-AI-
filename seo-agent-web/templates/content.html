@@ -61,6 +61,7 @@
       </fieldset>
 
       <p class="muted">{{ tr("Choisissez un sujet et le public auquel il s’adresse, puis la destination de l’article. Vous recevrez un texte à relire avant publication.") }}</p>
+      <p class="small"><a href="/projects/{{ slug }}/content/business-facts">{{ tr("Informations métier") }}</a>{% if has_confirmed_facts %} · <span class="muted">{{ tr("Confirmées pour ce projet") }}</span>{% endif %}</p>
       <div class="setting-form">
         <label>
           {{ tr("Sujet et public visé") }}

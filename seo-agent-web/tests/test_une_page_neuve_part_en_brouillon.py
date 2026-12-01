@@ -23,6 +23,7 @@ GitHub et le modèle sont bouchonnés : ce qui est sous test, c'est la décision
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import sys
@@ -296,6 +297,31 @@ def test_la_forme_montree_au_modele_est_celle_d_une_PAGE_du_depot(customer, plan
     demande = vus[0]["user"]
     assert "Premier article" in demande, "la sœur elle-même est dans la demande"
     assert SUJET in demande
+
+
+def test_une_proposition_github_utilise_les_informations_metier_confirmees(customer, plan, github, modele):
+    client, slug, project_id, _uid = customer
+    path = f"/projects/{slug}/content/business-facts"
+    page = client.get(path)
+    price = "Forfait de démonstration à 49 € TTC, hors déplacement."
+    saved = client.post(path, data={"_csrf": client.cookies.get(app_module._CSRF_COOKIE_NAME),
+        "revision": page.context["revision"], "confirmed": "true", "tarifs": price}, follow_redirects=False)
+    assert saved.status_code == 303
+    result = _demander(client, slug, sujet=SUJET, route=ROUTE)
+    assert result.status_code == 200, result.text
+    _ai, calls = modele
+    assert price in calls[0]["user"] and "INFORMATIONS MÉTIER CONFIRMÉES" in calls[0]["user"]
+    assert "préserve leurs montants" in calls[0]["system"]
+    assert [b["draft"] for p, b in github["post"] if p.endswith("/pulls")] == [True]
+
+    from backend.models import CmsPublicationConsent
+    with app_module.DB.session() as db:
+        receipt = db.scalar(app_module.select(CmsPublicationConsent).where(
+            CmsPublicationConsent.project_id == project_id, CmsPublicationConsent.operation == "github_content_draft"))
+        expected = {"subject": SUJET, "route": ROUTE, "languages": [], "style": {"taille": "", "ton": ""},
+                    "business_facts": {"tarifs": price}}
+        digest = hashlib.sha256(json.dumps(expected, sort_keys=True, ensure_ascii=False).encode("utf-8"))
+        assert receipt.content_digest == digest.hexdigest()
 
 
 def test_la_pr_est_un_BROUILLON_meme_en_full_access(customer, plan, github, modele) -> None:
