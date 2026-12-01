@@ -129,6 +129,7 @@ try:
     from . import cms_consent
     from . import automation_mandates
     from . import cms_publication
+    from . import editorial_review
 except ImportError:
     # When running from inside this folder (`uvicorn app:app`) or with `--app-dir seo-agent-web/backend`.
     import billing  # type: ignore
@@ -162,6 +163,7 @@ except ImportError:
     import dpa  # type: ignore
     import cms_consent  # type: ignore
     from backend import automation_mandates, cms_publication
+    import editorial_review
 
 # Le message `error` d'une reponse JSON suit la langue du client (voir backend/i18n.py).
 JSONResponse = i18n.JSONResponse
@@ -36299,7 +36301,8 @@ def _marque_ajoutee(titre: str, site_name: str) -> str:
 
 
 def _versions_servies(versions: "list[dict[str, Any]]",
-                      dimensions: "dict[str, tuple[int, int]] | None" = None) -> list[dict[str, Any]]:
+                      dimensions: "dict[str, tuple[int, int]] | None" = None, *,
+                      review_site_url: str | None = None) -> list[dict[str, Any]]:
     """Les versions telles que l'ecran les montre : Markdown ET HTML, titre de niveau 1 compris.
 
     Le HTML est rendu a la LECTURE, jamais stocke : une correction du rendu vaut alors pour
@@ -36320,6 +36323,8 @@ def _versions_servies(versions: "list[dict[str, Any]]",
             "html": "<h1>%s</h1>\n%s" % (html.escape(h1), visuels.enrichir_les_images(
                 _article_en_html(corps), dimensions or {})),
         })
+        if review_site_url is not None:
+            out[-1]["editorial_review"] = editorial_review.passages_to_review(out[-1]["html"], site_url=review_site_url)
     return out
 
 
@@ -36561,7 +36566,8 @@ def api_content_article(request: Request, slug: str, body: _ContentArticleBody) 
     _article_charge(user, len(versions), slug=slug, motif="content_article")
     return JSONResponse({"ok": True, "id": task_id,
                          **_images_servies(slug, task_id, images_note),
-                         "versions": _versions_servies(stockees, _dimensions(images_note))})
+                         "versions": _versions_servies(stockees, _dimensions(images_note),
+                                                       review_site_url=str(proj.base_url or ""))})
 
 
 def _dimensions(images_note: Any) -> "dict[str, tuple[int, int]]":
@@ -36706,7 +36712,7 @@ def _note_d_article(request: Request, slug: str, task_id: str) -> "dict[str, Any
 @app.get("/api/projects/{slug}/content/article/{task_id}")
 def api_content_article_lire(request: Request, slug: str, task_id: str) -> JSONResponse:
     """Relire un article deja redige, depuis le journal. Aucun appel au modele, aucun debit."""
-    _db_project_or_404(request, slug)
+    project = _db_project_or_404(request, slug)
     if not getattr(request.state, "user", None):
         return JSONResponse({"ok": False, "error": "Session expirée."}, status_code=401)
     note = _note_d_article(request, slug, task_id)
@@ -36716,7 +36722,8 @@ def api_content_article_lire(request: Request, slug: str, task_id: str) -> JSONR
     return JSONResponse({"ok": True, "id": str(task_id), "sujet": note.get("sujet", ""),
                          **_images_servies(slug, str(task_id), note.get("images")),
                          "versions": _versions_servies(versions if isinstance(versions, list) else [],
-                                                       _dimensions(note.get("images")))})
+                                                       _dimensions(note.get("images")),
+                                                       review_site_url=str(project.base_url or ""))})
 
 
 def _image_d_article(request: Request, slug: str, note: "dict[str, Any]", nom: str) -> "bytes | None":

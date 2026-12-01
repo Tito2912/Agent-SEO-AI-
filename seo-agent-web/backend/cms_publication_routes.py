@@ -12,7 +12,7 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import select
 
-from . import cms_publication as workflow, cms_media_workflow
+from . import cms_publication as workflow, cms_media_workflow, editorial_review
 from .cms_commun import CmsError, fingerprint
 from .cms_content_adapters import AdapterError, ArticleDraft, get_adapter
 from .cms_content_transport import ContentTransport
@@ -343,8 +343,11 @@ def publication_review(request: Request, slug: str, publication_id: str, msg: st
         require_enabled(m, row.platform)
     except workflow.PublicationError:
         raise HTTPException(404, "publication_not_found") from None
+    article = row.data["article"]
     response = m.templates.TemplateResponse("cms_publication_review.html", {
         "request": request, "project": project, "slug": slug, "publication": row,
+        "editorial_review": editorial_review.passages_to_review(
+            str(article.get("html") or ""), site_url=str(project.base_url or ""), title=str(article.get("title") or "")),
         "platform_label": LABELS.get(row.platform, row.platform), "msg": msg, "err": err,
     })
     response.headers["Cache-Control"] = "no-store"
