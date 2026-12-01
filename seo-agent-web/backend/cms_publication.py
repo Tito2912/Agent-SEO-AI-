@@ -64,7 +64,8 @@ def clean_html(value):
     return str(soup)
 
 
-def prepare(database, *, project_id, task_id, user_id, platform, language, draft, config, connection_fingerprint):
+def prepare(database, *, project_id, task_id, user_id, platform, language, draft, config, connection_fingerprint,
+            editorial_revision=None):
     payload = asdict(draft)
     payload["html"] = clean_html(payload["html"])
     # Configuration only contains destination IDs/mapping; credentials must never enter this row.
@@ -72,6 +73,8 @@ def prepare(database, *, project_id, task_id, user_id, platform, language, draft
     if any(str(k).lower() in forbidden for k in config):
         raise PublicationError("config", "Les identifiants de connexion ne font pas partie de l’aperçu.")
     data = {"article": payload, "config": config, "connection": connection_fingerprint}
+    if editorial_revision:
+        data["editorial_revision"] = editorial_revision
     intent = digest({"task": task_id, "platform": platform, "language": language, **data})
     with database.session() as db:
         task = db.get(IssueTask, task_id)
@@ -123,9 +126,19 @@ def require_actor(db, project_id, actor_id):
     return project, db.get(User, actor_id)
 
 
-def _claim(database, row, expected, running, operation, actor_id):
+def _claim(database, row, expected, running, operation, actor_id, source_note_digest=None):
     with database.session() as db:
         project, actor = require_actor(db, row.project_id, actor_id)
+        if source_note_digest is not None:
+            # Serialize the approval with edits of the article used to build the payload.
+            task = db.scalar(select(IssueTask).where(IssueTask.id == row.task_id,
+                                                     IssueTask.project_id == row.project_id).with_for_update())
+            try:
+                current_note = json.loads(task.note or "{}") if task is not None else None
+            except ValueError:
+                current_note = None
+            if current_note is None or digest(current_note) != source_note_digest:
+                raise PublicationError("content_changed", "L’article a changé. Préparez un nouvel aperçu.")
         receipt = cms_consent.capture(db, project=project, actor=actor, publication_id=row.id,
             operation=operation, content_digest=digest(row.data["article"]),
             targets={"platform": row.platform, "language": row.language,
@@ -165,7 +178,7 @@ def _running_attempt(db, row, running, receipt_id):
 
 
 def execute(database, *, project_id, publication_id, operation, adapter, connection_fingerprint,
-            current_article_digest, approved=False, actor_id=None):
+            current_article_digest, approved=False, actor_id=None, source_note_digest=None):
     row = load(database, project_id=project_id, publication_id=publication_id)
     if not approved:
         raise PublicationError("approval", "Relisez et confirmez cette opération.")
@@ -176,7 +189,7 @@ def execute(database, *, project_id, publication_id, operation, adapter, connect
     if operation not in {"create", "publish"}:
         raise PublicationError("operation", "Opération inconnue.")
     expected, running = ("prepared", "creating") if operation == "create" else ("draft", "publishing")
-    receipt_id = _claim(database, row, expected, running, operation, actor_id)
+    receipt_id = _claim(database, row, expected, running, operation, actor_id, source_note_digest)
     remote = None
     try:
         if operation == "create":

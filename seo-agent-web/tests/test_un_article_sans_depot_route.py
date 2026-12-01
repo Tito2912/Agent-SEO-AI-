@@ -140,6 +140,60 @@ def test_l_apercu_et_la_relecture_du_journal_affichent_les_reperes_de_l_article(
     assert "Passages to review before publishing" in english.text
 
 
+def test_la_correction_du_brouillon_met_a_jour_la_langue_choisie_sans_rediger_de_nouveau(
+        customer, plan, crawl, modele, monkeypatch):
+    client, slug, _pid, _uid = customer
+    response = _post(client, slug, sujet="Réparer un vélo", section="/fr/guides", langues=[""])
+    assert response.status_code == 200, response.text
+    created = response.json()
+    task_id = created["id"]
+    task_type = app_module.IssueTask
+    with app_module.DB.session() as db:
+        row = db.get(task_type, task_id)
+        note = json.loads(row.note)
+        english = next(v for v in note["versions"] if v["code"] == "en")
+        english["contenu"] = english.pop("markdown")
+        english.pop("h1", None)
+        row.note = json.dumps(note, ensure_ascii=False)
+        db.commit()
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("A correction must neither generate nor charge for an article")
+
+    monkeypatch.setattr(app_module, "_correction_ai_json", unexpected)
+    monkeypatch.setattr(app_module, "_article_charge", unexpected)
+    path = f"/projects/{slug}/content/article/{task_id}/edit/en"
+    page = client.get(path + "?lang=en")
+    assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
+    assert "Edit draft" in page.text and "Draft text (Markdown)" in page.text
+    assert page.context["markdown"] == english["contenu"]
+    payload = {"_csrf": client.cookies.get(app_module._CSRF_COOKIE_NAME), "revision": page.context["revision"],
+               "title": "Workshop guide", "markdown": "The kit costs $19. [Price list](https://example.invalid/prices)."}
+    assert client.post(path, data={**payload, "_csrf": ""}, follow_redirects=False).status_code == 403
+    invalid = client.post(path, data={**payload, "markdown": "  "}, follow_redirects=False)
+    assert invalid.status_code == 422 and invalid.context["title"] == payload["title"]
+    saved = client.post(path, data=payload, follow_redirects=False)
+    assert saved.status_code == 303
+    assert saved.headers["location"] == f"/projects/{slug}/content?article={task_id}&version=en&brouillon=enregistre"
+    # Retrying the same save is safe. A conflicting save keeps the user's unsaved text.
+    assert client.post(path, data=payload, follow_redirects=False).status_code == 303
+    conflict = client.post(path, data={**payload, "markdown": "Another change."}, follow_redirects=False)
+    assert conflict.status_code == 409 and conflict.context["markdown"] == "Another change."
+
+    loaded = client.get(f"/api/projects/{slug}/content/article/{task_id}")
+    assert loaded.headers["cache-control"] == "no-store"
+    with app_module.DB.session() as db:
+        updated_note = json.loads(db.get(task_type, task_id).note)
+        assert "contenu" not in updated_note["versions"][1]
+    french, updated = loaded.json()["versions"]
+    assert french == created["versions"][0]
+    assert updated["titre"] == "Workshop guide" and "<h1>Workshop guide</h1>" in updated["html"]
+    assert updated["description"] == created["versions"][1]["description"]
+    assert updated["adresse"] == created["versions"][1]["adresse"]
+    passage = updated["editorial_review"]["passages"][0]
+    assert "price" in passage["checks"] and passage["links"][0]["url"] == "https://example.invalid/prices"
+
+
 def test_l_article_d_un_AUTRE_projet_ne_se_lit_pas(customer, plan, crawl, modele) -> None:
     client, slug, _pid, uid = customer
     ecrit = _post(client, slug, sujet="Le levier", section="/fr/guides").json()

@@ -64,6 +64,8 @@ Les aperçus Chromium dans `previews/` emploient uniquement un compte et un site
 
 Le réseau de backlinks et la multiplication des plateformes ne sont pas des résultats acquis. Les opportunités existantes restent un module distinct.
 
+Dans Contenu ou depuis un aperçu CMS préparé, « Modifier le brouillon » ouvre le titre visible et le texte Markdown de la langue choisie. L’enregistrement actualise l’article dans Noyaru. Repréparez l’aperçu CMS à partir de cette version pour la relire avant de donner votre accord. Si quelqu’un a enregistré une autre correction entre-temps, ouvrez la version enregistrée avant de reporter vos changements.
+
 ## Contrats et validation
 
 Voir `CONTRAT-ADAPTATEURS.md`, `TRANSPORT.md`, `STRATEGIE-MESURES.md`, `GSC-PAR-PAGE.md` et le rapport `VALIDATION.md`.

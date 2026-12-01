@@ -5,6 +5,14 @@
 <div class="page-header"><h1>{{ publication.data.article.title }}</h1><p class="muted">{{ platform_label }} · {{ publication.language }}</p></div>
 <p>{{ tr("Destination") }} : {{ publication.data.config.destination_label or platform_label }} · {{ publication.data.article.slug }}</p>
 {% if err %}<p class="alert error" role="alert">{{ tr(err) }}</p>{% elif msg %}<p class="alert ok" role="status">{{ tr(msg) }}</p>{% endif %}
+{% if editorial_changes_pending %}
+<section class="card">
+  <h2>{{ tr("Le brouillon a été corrigé") }}</h2>
+  <p>{{ tr("Préparez un nouvel aperçu CMS pour relire la version enregistrée.") }}</p>
+  {% if publication.state == 'draft' %}<p>{{ tr("Le brouillon déjà envoyé reste disponible dans votre CMS.") }}</p>{% endif %}
+  <a class="btn primary" href="{{ prepare_url }}">{{ tr("Préparer un nouvel aperçu") }}</a>
+</section>
+{% endif %}
 <section class="card"><h2>{{ tr("Aperçu du texte") }}</h2><p class="muted">{{ tr("Le thème de votre site détermine sa mise en page finale. Vérifiez le texte, les liens et les informations métier.") }}</p><iframe title="{{ tr('Aperçu de l’article') }}" src="/projects/{{ slug }}/content/publication/{{ publication.id }}/preview" sandbox="" referrerpolicy="no-referrer" style="width:100%;min-height:420px;border:1px solid var(--border,#333);background:white"></iframe></section>
 {% if editorial_review and editorial_review.passages %}
 <section class="card" aria-labelledby="relecture-editoriale">
@@ -25,6 +33,8 @@
   {% if editorial_review.remaining %}<p class="muted small">{{ tr("Autres passages à relire dans le texte complet ({n})", n=editorial_review.remaining) }}</p>{% endif %}
 </section>
 {% endif %}
+{% if edit_url %}<p><a class="btn" href="{{ edit_url }}">{{ tr("Modifier le brouillon") }}</a></p>{% endif %}
+{% if not editorial_changes_pending %}
 <section class="card">
 {% if publication.state == 'prepared' %}<h2>{{ tr("Enregistrer un brouillon") }}</h2><p>{{ tr("Le texte sera envoyé au CMS en brouillon. Sa publication demandera une confirmation séparée.") }}</p>
 <form method="post" action="/projects/{{ slug }}/content/publication/{{ publication.id }}/execute"><input type="hidden" name="_csrf" value="{{ request.state.csrf_token or '' }}"><input type="hidden" name="operation" value="create"><label><input type="checkbox" name="approved" value="true" required> {{ tr("J’ai relu ce contenu et sa destination.") }}</label><button class="btn primary">{{ tr("Enregistrer le brouillon dans mon CMS") }}</button></form>
@@ -33,7 +43,9 @@
 {% elif publication.state in ['published','published_unverified'] %}<h2>{{ tr("Le CMS confirme la publication") }}</h2>{% if publication.state == 'published_unverified' %}<p>{{ tr("La page est déclarée publiée, mais sa version n’a pas pu être rapprochée de votre aperçu. Contrôlez son texte directement dans votre CMS.") }}</p>{% endif %}<p style="overflow-wrap:anywhere">{{ publication.remote_url or '' }}</p><p class="muted">{{ tr("Une nouvelle analyse doit encore confirmer que la page est accessible et indexable. La publication seule ne prouve aucune progression du référencement.") }}</p><a class="btn primary" href="/projects/{{ slug }}">{{ tr("Retrouver mon analyse") }}</a>
 {% elif publication.state in ['creating','publishing','uncertain'] %}<h2>{{ tr("Résultat à confirmer") }}</h2><p>{{ tr("L’opération a commencé. Vérifiez son résultat dans votre CMS avant toute nouvelle tentative ; Noyaru ne renvoie pas automatiquement la création d’un article.") }}</p>
 {% else %}<h2>{{ tr("Le CMS a refusé l’opération") }}</h2><p>{{ tr("Vérifiez la connexion, les droits et la destination avant de préparer une nouvelle demande.") }}</p>{% endif %}
-</section><p><a href="/projects/{{ slug }}/agent">{{ tr("Retrouver le suivi de mes pages") }}</a> · <a href="/projects/{{ slug }}/content/publication?platform={{ publication.platform }}">{{ tr("Préparer une autre publication") }}</a></p>
+</section>
+{% endif %}
+<p><a href="/projects/{{ slug }}/agent">{{ tr("Retrouver le suivi de mes pages") }}</a> · <a href="/projects/{{ slug }}/content/publication?platform={{ publication.platform }}">{{ tr("Préparer une autre publication") }}</a></p>
 {% set recover_wix = publication.platform == 'wix' and publication.state == 'uncertain' and publication.data.last_operation == 'create' and not publication.remote_id %}
 {% if publication.remote_id or recover_wix %}<form method="post" action="/projects/{{ slug }}/content/publication/{{ publication.id }}/refresh"><input type="hidden" name="_csrf" value="{{ request.state.csrf_token or '' }}">
 {% if recover_wix %}<label>{{ tr("Identifiant du brouillon Wix à vérifier") }}<input name="candidate_id" maxlength="64" required></label>{% endif %}

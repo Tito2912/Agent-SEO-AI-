@@ -36702,11 +36702,122 @@ def _note_d_article(request: Request, slug: str, task_id: str) -> "dict[str, Any
         if (tache is None or str(tache.project_id) != str(proj.id)
                 or tache.issue_key != _CONTENT_ARTICLE_KEY):
             return None
-        try:
-            note = json.loads(tache.note or "{}")
-        except Exception:
-            note = {}
+        return _parse_article_note(tache.note)
+
+
+def _parse_article_note(raw: str | None) -> dict[str, Any]:
+    try:
+        note = json.loads(raw or "{}")
+    except ValueError:
+        return {}
     return note if isinstance(note, dict) else {}
+
+
+def _version_d_article(note: dict[str, Any], language: str) -> dict[str, Any] | None:
+    versions = note.get("versions")
+    if not isinstance(versions, list):
+        return None
+    return next((v for v in versions if isinstance(v, dict) and v.get("code") == language), None)
+
+
+_ARTICLE_EDIT_TITLE_MAX = 255
+_ARTICLE_EDIT_MARKDOWN_MAX = 80_000
+
+
+def _article_edit_paths(project: Project, slug: str, task_id: str, language: str,
+                        publication_id: str) -> tuple[str, str, str]:
+    content_path = f"/projects/{slug}/content"
+    editor_path = f"{content_path}/article/{quote(task_id, safe='')}/edit/{quote(language, safe='')}"
+    article_path = content_path + "?" + urlencode({"article": task_id, "version": language})
+    if not publication_id:
+        return editor_path, article_path, article_path + "&brouillon=enregistre"
+
+    try:
+        row = cms_publication.load(DB, project_id=str(project.id), publication_id=publication_id)
+    except cms_publication.PublicationError:
+        raise HTTPException(404, "publication_not_found") from None
+    if row.task_id != task_id or row.language != language or row.state != "prepared" or row.remote_id:
+        raise HTTPException(404, "publication_not_found")
+    publication_path = content_path + "/publication"
+    editor_path += "?" + urlencode({"publication": publication_id})
+    next_path = publication_path + "?" + urlencode({"platform": row.platform, "version": f"{task_id}|{language}"})
+    return editor_path, publication_path + "/" + row.id, _path_with_flash(next_path, msg="Brouillon enregistré.")
+
+
+def _article_editor_page(request: Request, project: Project, slug: str, language: str,
+                         paths: tuple[str, str, str], *, title: str, markdown: str, revision: str,
+                         error: str = "", status_code: int = 200) -> HTMLResponse:
+    editor_path, cancel_path, _ = paths
+    return templates.TemplateResponse("content_article_edit.html", {
+        "request": request, "project": project, "slug": slug, "language": language,
+        "editor_path": editor_path, "cancel_path": cancel_path,
+        "title": title, "markdown": markdown, "revision": revision, "error": error,
+        "title_max": _ARTICLE_EDIT_TITLE_MAX, "markdown_max": _ARTICLE_EDIT_MARKDOWN_MAX,
+    }, status_code=status_code, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/projects/{slug}/content/article/{task_id}/edit/{language}", response_class=HTMLResponse)
+def article_edit(request: Request, slug: str, task_id: str, language: str, publication: str = "") -> HTMLResponse:
+    project = _db_project_or_404(request, slug)
+    note = _note_d_article(request, slug, task_id) or {}
+    version = _version_d_article(note, language)
+    if version is None:
+        raise HTTPException(404, "article_not_found")
+    paths = _article_edit_paths(project, slug, task_id, language, publication)
+    return _article_editor_page(request, project, slug, language, paths,
+        title=str(version.get("h1") or version.get("titre") or ""),
+        markdown=str(version.get("markdown") or version.get("contenu") or ""),
+        revision=cms_publication.digest(version))
+
+
+@app.post("/projects/{slug}/content/article/{task_id}/edit/{language}")
+def article_edit_save(request: Request, slug: str, task_id: str, language: str, publication: str = "",
+                      title: str = Form(default=""), markdown: str = Form(default=""),
+                      revision: str = Form(default="")) -> Response:
+    project = _db_project_or_404(request, slug)
+    paths = _article_edit_paths(project, slug, task_id, language, publication)
+    title = title.strip()
+    markdown = markdown.replace("\r\n", "\n").replace("\r", "\n")
+
+    def rejected(message: str, status: int) -> HTMLResponse:
+        return _article_editor_page(request, project, slug, language, paths,
+            title=title, markdown=markdown, revision=revision, error=message, status_code=status)
+
+    conflict = "Le brouillon a changé depuis son ouverture. Consultez la version enregistrée avant de réappliquer vos corrections."
+    with DB.session() as db:
+        row = db.scalar(select(IssueTask).where(
+            IssueTask.id == task_id, IssueTask.project_id == str(project.id),
+            IssueTask.issue_key == _CONTENT_ARTICLE_KEY).with_for_update())
+        note = _parse_article_note(row.note) if row is not None else {}
+        version = _version_d_article(note, language)
+        if version is None or row is None:
+            raise HTTPException(404, "article_not_found")
+        if (not title or len(title) > _ARTICLE_EDIT_TITLE_MAX or any(c in title for c in "\r\n\x00")
+                or not markdown.strip() or len(markdown) > _ARTICLE_EDIT_MARKDOWN_MAX or "\x00" in markdown):
+            return rejected("Vérifiez le titre et le texte du brouillon.", 422)
+        previous_title = str(version.get("h1") or version.get("titre") or "")
+        previous_markdown = str(version.get("markdown") or version.get("contenu") or "")
+        previous_markdown = previous_markdown.replace("\r\n", "\n").replace("\r", "\n")
+        if title == previous_title and markdown == previous_markdown:
+            return RedirectResponse(paths[2], status_code=303)
+        if revision != cms_publication.digest(version):
+            return rejected(conflict, 409)
+        # Compare the whole note at the write so a simultaneous update of another locale or
+        # of the article's other data cannot be lost. The form revision is per locale.
+        saved_note = row.note
+        if not version.get("titre") or version["titre"] == previous_title:
+            version["titre"] = title
+        version.update(h1=title, markdown=markdown, editorial_revision=uuid.uuid4().hex)
+        version.pop("contenu", None)
+        saved = db.execute(update(IssueTask).where(IssueTask.id == task_id, IssueTask.project_id == str(project.id),
+                           IssueTask.issue_key == _CONTENT_ARTICLE_KEY, IssueTask.note == saved_note)
+                           .values(note=json.dumps(note, ensure_ascii=False)))
+        if saved.rowcount != 1:
+            db.rollback()
+            return rejected(conflict, 409)
+        db.commit()
+    _audit_log(request, action="content.article_edit", status="ok", target_type="project", target_id=slug)
+    return RedirectResponse(paths[2], status_code=303)
 
 
 @app.get("/api/projects/{slug}/content/article/{task_id}")
@@ -36723,7 +36834,8 @@ def api_content_article_lire(request: Request, slug: str, task_id: str) -> JSONR
                          **_images_servies(slug, str(task_id), note.get("images")),
                          "versions": _versions_servies(versions if isinstance(versions, list) else [],
                                                        _dimensions(note.get("images")),
-                                                       review_site_url=str(project.base_url or ""))})
+                                                       review_site_url=str(project.base_url or ""))},
+                        headers={"Cache-Control": "no-store"})
 
 
 def _image_d_article(request: Request, slug: str, note: "dict[str, Any]", nom: str) -> "bytes | None":

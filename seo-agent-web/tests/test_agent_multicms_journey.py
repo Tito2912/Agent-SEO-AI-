@@ -322,6 +322,78 @@ def test_cms_review_shows_the_passage_and_its_source_outside_of_the_publication_
     assert journey["stranger"].get(path).status_code == 404
 
 
+def test_correcting_a_prepared_cms_draft_reopens_the_review_with_a_new_snapshot(journey, stored_article, monkeypatch):
+    calls = []
+
+    def connection(*args):
+        return {"base_url": "https://atelier.example"}, {"label": "Atelier"}
+
+    def check(*args):
+        calls.append("check")
+        return object(), {"verified": True, "destinations": []}
+
+    def unexpected_create(*args):
+        pytest.fail("Neither saving nor a stale consent may write into WordPress")
+
+    monkeypatch.setattr(routes, "connection", connection)
+    monkeypatch.setattr(routes, "checked_transport", check)
+    monkeypatch.setattr(routes, "get_adapter", lambda *args, **kw: SimpleNamespace(
+        validate_draft=lambda draft: None, create_draft=unexpected_create))
+    client = journey["client"]
+    selection = {"platform": "wordpress", "version": stored_article + "|fr"}
+    original = post(journey, "content/publication/prepare", **selection)
+    review_path = original.headers["location"]
+    review = client.get(review_path)
+    assert review.status_code == 200 and calls == ["check"]
+    edit_path = review.context["edit_url"]
+    editor = client.get(edit_path)
+    assert "Modifier le brouillon" in review.text and editor.status_code == 200
+    assert journey["stranger"].get(edit_path).status_code == 404
+    assert client.get(edit_path.replace("/edit/fr", "/edit/en")).status_code == 404
+    saved = client.post(edit_path, data={"_csrf": csrf(journey), "revision": editor.context["revision"],
+        "title": "Entretenir le vélo à l’atelier",
+        "markdown": "Le kit coûte 19 €. [Grille tarifaire](https://atelier.example/tarifs)."},
+        follow_redirects=False)
+    assert saved.status_code == 303 and calls == ["check"]
+    next_page = client.get(saved.headers["location"])
+    assert "Brouillon enregistré." in next_page.text
+    assert f'value="{stored_article}|fr" selected' in next_page.text
+
+    old = client.get(review_path)
+    assert "Préparer un nouvel aperçu" in old.text and "Enregistrer le brouillon dans mon CMS" not in old.text
+    assert "19 €" not in client.get(review_path + "/preview").text
+    suffix = "content/publication/" + review_path.rsplit("/", 1)[-1] + "/execute"
+    blocked = post(journey, suffix, operation="create", approved="true")
+    assert "err=" in blocked.headers["location"] and calls == ["check"]
+
+    prepared = post(journey, "content/publication/prepare", **selection)
+    new_path = prepared.headers["location"]
+    assert "err=" not in new_path and new_path != review_path and calls == ["check", "check"]
+    assert "19 €" in client.get(new_path + "/preview").text
+    new_review = client.get(new_path)
+    assert "Enregistrer le brouillon dans mon CMS" in new_review.text
+    assert new_review.context["editorial_review"]["passages"][0]["links"][0]["label"] == "Grille tarifaire"
+
+    execute = routes.workflow.execute
+    def saved_after_render(database, **args):
+        with m.DB.session() as db:
+            row = db.get(IssueTask, stored_article)
+            note = json.loads(row.note)
+            note["versions"][0]["markdown"] = "Une correction arrivée entre l’aperçu et l’accord."
+            row.note = json.dumps(note, ensure_ascii=False)
+            db.commit()
+        return execute(database, **args)
+
+    monkeypatch.setattr(routes.workflow, "execute", saved_after_render)
+    suffix = "content/publication/" + new_path.rsplit("/", 1)[-1] + "/execute"
+    raced = post(journey, suffix, operation="create", approved="true")
+    assert "err=" in raced.headers["location"]
+    with m.DB.session() as db:
+        assert db.get(CmsPublication, new_path.rsplit("/", 1)[-1]).state == "prepared"
+        assert not list(db.scalars(select(CmsPublicationConsent).where(
+            CmsPublicationConsent.project_id == journey["project_id"])))
+
+
 def test_preparing_a_real_article_requires_separate_consent_to_retry_its_media(journey, stored_article, monkeypatch):
     image = BytesIO()
     Image.new("RGB", (8, 8)).save(image, format="WEBP")
