@@ -228,6 +228,7 @@
         <ul id="c-a-notes" class="muted small"></ul>
         <p id="c-a-images-note" class="muted small" hidden>{{ tr("Les textes citent leurs images sous « images/… » : l’archive .zip contient ce dossier. Déposez-le à côté de l’article, ou importez les images dans votre plateforme et reprenez leurs adresses.") }}</p>
         <div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;">
+          <a class="btn primary" id="c-a-edit" hidden>{{ tr("Modifier le brouillon") }}</a>
           <a class="btn primary" id="c-a-zip" hidden>{{ tr("Télécharger l’article et ses images (.zip)") }}</a>
           <button class="btn" type="button" data-copier="markdown">{{ tr("Copier le Markdown") }}</button>
           <button class="btn" type="button" data-copier="html">{{ tr("Copier le HTML") }}</button>
@@ -782,6 +783,9 @@
       var versionsBox = document.getElementById('c-versions');
       var versions = [];
       var courante = null;
+      var articleId = '';
+      var editLink = document.getElementById('c-a-edit');
+      var articleRoot = '/projects/' + encodeURIComponent(slug) + '/content/article/';
       var reperesEditoriaux = {{ {
         "figure": tr("Chiffre ou date"),
         "price": tr("Tarif ou gratuité"),
@@ -833,6 +837,9 @@
         document.getElementById('c-a-desc-n').textContent = fill({{ tr("({n} caractères)")|tojson }}, {n: courante.description.length});
         document.getElementById('c-a-adresse').value = courante.adresse || courante.slug;
         document.getElementById('c-a-source').value = courante.markdown || '';
+        editLink.hidden = !articleId || !courante.code;
+        if (editLink.hidden) editLink.removeAttribute('href');
+        else editLink.href = articleRoot + encodeURIComponent(articleId) + '/edit/' + encodeURIComponent(courante.code);
         document.getElementById('c-a-notes').innerHTML = (courante.notes || []).map(function (n) {
           return '<li>' + esc(n) + '</li>';
         }).join('');
@@ -875,10 +882,11 @@
             });
         });
       }
-      function afficherArticle(liste, d) {
+      function afficherArticle(liste, d, langue) {
         versions = liste || [];
         if (!versions.length) return;
         d = d || {};
+        articleId = d.id || '';
         var avecImages = Boolean(d.zip && d.images && d.images.length);
         var zip = document.getElementById('c-a-zip');
         zip.hidden = !avecImages;
@@ -893,7 +901,7 @@
           b.addEventListener('click', function () { montrer(+b.dataset.version); });
         });
         articleBox.hidden = false;
-        montrer(0);
+        montrer(Math.max(0, versions.findIndex(function (v) { return v.code === langue; })));
         contentStage(3);
         var heading = articleBox.querySelector('h2');
         heading.focus({preventScroll:true});
@@ -926,19 +934,25 @@
           setTimeout(function () { URL.revokeObjectURL(lien.href); }, 1000);
         });
       });
+      function ouvrirArticle(id, langue, enregistre) {
+        return fetch('/api/projects/' + encodeURIComponent(slug) + '/content/article/' + encodeURIComponent(id))
+          .then(readResponse)
+          .then(function (d) {
+            if (!d.ok) { say(esc(d.error || {{ tr("Article illisible.")|tojson }}), 'error'); return; }
+            if (d.sujet) sujet.value = d.sujet;
+            afficherArticle(d.versions, d, langue);
+            if (enregistre) say({{ tr("Brouillon enregistré.") | tojson }}, 'ok');
+            articleBox.scrollIntoView({ behavior: 'smooth' });
+          })
+          .catch(function () { say({{ tr("Erreur réseau.")|tojson }}, 'error'); });
+      }
       Array.prototype.forEach.call(document.querySelectorAll('[data-ouvrir-article]'), function (b) {
-        b.addEventListener('click', function () {
-          fetch('/api/projects/' + encodeURIComponent(slug) + '/content/article/' + encodeURIComponent(b.dataset.ouvrirArticle))
-            .then(readResponse)
-            .then(function (d) {
-              if (!d.ok) { say(esc(d.error || {{ tr("Article illisible.")|tojson }}), 'error'); return; }
-              if (d.sujet) sujet.value = d.sujet;
-              afficherArticle(d.versions, d);
-              articleBox.scrollIntoView({ behavior: 'smooth' });
-            })
-            .catch(function () { say({{ tr("Erreur réseau.")|tojson }}, 'error'); });
-        });
+        b.addEventListener('click', function () { ouvrirArticle(b.dataset.ouvrirArticle); });
       });
+      var retourEdition = new URLSearchParams(location.search);
+      if (retourEdition.get('article')) {
+        ouvrirArticle(retourEdition.get('article'), retourEdition.get('version'), retourEdition.get('brouillon') === 'enregistre');
+      }
 
       /* LES VISUELS. Chaque image part au serveur des qu'elle est choisie : il la convertit, la
          reduit et la nettoie, et rend un identifiant. La redaction ne recoit que ces

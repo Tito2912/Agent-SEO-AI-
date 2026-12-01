@@ -29,7 +29,7 @@
 {% else %}<p>{{ tr("Connexion vérifiée à son enregistrement") }} · {{ meta.label }}</p>{% endif %}
 {% if versions %}<form method="post" action="/projects/{{ slug }}/content/publication/prepare" class="cms-form">
 <input type="hidden" name="_csrf" value="{{ request.state.csrf_token or '' }}"><input type="hidden" name="platform" value="{{ platform }}">
-<label>{{ tr("Article et langue") }}<select name="version" required>{% for v in versions %}<option value="{{ v.task_id }}|{{ v.language }}">{{ v.title }} · {{ v.label }}</option>{% endfor %}</select></label>
+<label>{{ tr("Article et langue") }}<select name="version" required>{% for v in versions %}{% set option_value = v.task_id ~ "|" ~ v.language %}<option value="{{ option_value }}"{% if option_value == selected_version %} selected{% endif %}>{{ v.title }} · {{ v.label }}</option>{% endfor %}</select></label>
 {% if platform in ['shopify','webflow'] %}<label>{{ tr("Blog ou collection de destination") }}<select name="destination" id="publication-destination" required><option value="">{{ tr("Choisir une destination") }}</option>{% for d in meta.destinations %}<option value="{{ d.id }}">{{ d.title }}</option>{% endfor %}</select></label>{% endif %}
 {% if platform == 'webflow' %}<label>{{ tr("Champ qui contient le texte de l’article") }}<select name="body_field" id="publication-body" required><option value="">{{ tr("Choisissez d’abord la collection") }}</option></select></label><p class="muted small" id="publication-fields-status" role="status"></p>{% endif %}
 {% if platform in ['shopify','wix'] %}<label>{% if platform == 'wix' %}{{ tr("Identifiant du membre auteur dans Wix") }}{% else %}{{ tr("Nom de l’auteur affiché") }}{% endif %}<input name="author" required maxlength="255"></label>{% endif %}

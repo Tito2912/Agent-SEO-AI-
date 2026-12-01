@@ -1,0 +1,30 @@
+{% extends "layout.html" %}
+{% block title %}{{ tr("Modifier le brouillon") }} — {{ project.site_name }}{% endblock %}
+{% block crumbs %}<a href="/projects/{{ slug }}/content">{{ tr("Contenu") }}</a><span class="crumb-sep">/</span><span>{{ tr("Modifier le brouillon") }}</span>{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>{{ tr("Modifier le brouillon") }}</h1>
+  <p class="muted">{{ project.site_name }} · {{ language|upper }}</p>
+</div>
+<section class="card">
+  {% if error %}
+    <p id="draft-edit-error" class="alert error" role="alert">{{ tr(error) }}</p>
+    {% if error.startswith("Le brouillon a changé") %}
+      <p><a href="{{ editor_path }}" target="_blank" rel="noopener">{{ tr("Ouvrir la version enregistrée") }}</a></p>
+    {% endif %}
+  {% endif %}
+  <form method="post" action="{{ editor_path }}" class="setting-form" {% if error %}aria-describedby="draft-edit-error"{% endif %}>
+    <input type="hidden" name="_csrf" value="{{ request.state.csrf_token or '' }}">
+    <input type="hidden" name="revision" value="{{ revision }}">
+    <label>{{ tr("Titre de l’article") }}<input name="title" value="{{ title }}" maxlength="{{ title_max }}" required></label>
+    <label>{{ tr("Texte du brouillon (Markdown)") }}
+      <textarea name="markdown" rows="16" maxlength="{{ markdown_max }}" required>
+{{ markdown }}</textarea>
+    </label>
+    <div style="display:flex;flex-wrap:wrap;gap:8px">
+      <button type="submit" class="btn primary">{{ tr("Enregistrer les corrections") }}</button>
+      <a class="btn" href="{{ cancel_path }}">{{ tr("Annuler") }}</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

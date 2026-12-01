@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from dataclasses import asdict
 from datetime import datetime, timezone
+from urllib.parse import quote, urlencode
 import re
 from .cms_content_media import validate_image
 
@@ -132,10 +133,17 @@ def connection_fingerprint(m, credentials):
     return fingerprint(credentials, m._safe_env("SEO_AGENT_SECRET_KEY").encode("utf-8"))
 
 
-def source_draft(m, request, slug, task_id, language, author, resolve_image=None, validate=None, platform=""):
+def require_source_note(m, request, slug, task_id):
     note = m._note_d_article(request, slug, task_id)
     if note is None:
         raise workflow.PublicationError("not_found", "Article introuvable.")
+    return note
+
+
+def source_draft(m, request, slug, task_id, language, author, resolve_image=None, validate=None, platform="",
+                 note=None):
+    if note is None:
+        note = require_source_note(m, request, slug, task_id)
     versions = m._versions_servies(note.get("versions") or [], m._dimensions(note.get("images")))
     version = next((v for v in versions if v.get("code") == language), None)
     if version is None:
@@ -201,7 +209,8 @@ def redirect(m, slug, publication_id="", platform="", **message):
 
 
 @router.get("/projects/{slug}/content/publication")
-def publication_home(request: Request, slug: str, platform: str = "wordpress", msg: str = "", err: str = ""):
+def publication_home(request: Request, slug: str, platform: str = "wordpress", msg: str = "", err: str = "",
+                     version: str = ""):
     m = app_module()
     project = m._db_project_or_404(request, slug)
     if platform not in LABELS:
@@ -230,7 +239,7 @@ def publication_home(request: Request, slug: str, platform: str = "wordpress", m
     response = m.templates.TemplateResponse("cms_publication.html", {
         "request": request, "project": project, "slug": slug, "platform": platform, "platforms": LABELS,
         "meta": meta, "versions": versions, "msg": msg, "err": err, "policy": policy(m, platform),
-        "media_retry_snapshot": ",".join(retry_attempts),
+        "media_retry_snapshot": ",".join(retry_attempts), "selected_version": version,
         "verified_on": _day(meta.get("verified_at")) if meta else "",
         "failed_on": _day(meta.get("access_failed_at")) if meta else "",
     })
@@ -291,6 +300,7 @@ async def publication_prepare(request: Request, slug: str):
         limit_operation(m, project, "prepare")
         require_enabled(m, platform)
         task_id, language = str(form.get("version") or "").split("|", 1)
+        note = require_source_note(m, request, slug, task_id)
         credentials, _ = connection(m, project, platform)
         transport, checked = checked_transport(m, project, platform, credentials)
         destination = str(form.get("destination") or "")
@@ -324,10 +334,11 @@ async def publication_prepare(request: Request, slug: str):
                        actor_id=str(request.state.user.id), retry_attempts=retry_attempts)
         adapter = get_adapter(platform, transport=transport, config=config)
         draft = source_draft(m, request, slug, task_id, language, author, resolve_image=resolve_image,
-                             validate=adapter.validate_draft, platform=platform)
+                             validate=adapter.validate_draft, platform=platform, note=note)
+        revision = (m._version_d_article(note, language) or {}).get("editorial_revision")
         row = workflow.prepare(m.DB, project_id=str(project.id), task_id=task_id, user_id=str(request.state.user.id),
                                platform=platform, language=language, draft=draft, config=config,
-                               connection_fingerprint=fp)
+                               connection_fingerprint=fp, editorial_revision=revision)
         return redirect(m, slug, row.id)
     except (ValueError, KeyError, CmsError, AdapterError, workflow.PublicationError) as error:
         message = str(error) if isinstance(error, workflow.PublicationError) else "Vérifiez l’article, la destination et les informations requises par votre CMS."
@@ -344,11 +355,24 @@ def publication_review(request: Request, slug: str, publication_id: str, msg: st
     except workflow.PublicationError:
         raise HTTPException(404, "publication_not_found") from None
     article = row.data["article"]
+    note = m._note_d_article(request, slug, row.task_id) or {}
+    version = m._version_d_article(note, row.language)
+    editable = row.state == "prepared" and not row.remote_id and version is not None
+    changed = (version or {}).get("editorial_revision") != row.data.get("editorial_revision")
+    edit_url = ""
+    if editable:
+        task = quote(row.task_id, safe="")
+        language = quote(row.language, safe="")
+        edit_url = f"/projects/{slug}/content/article/{task}/edit/{language}?" + urlencode({"publication": row.id})
+    prepare_url = f"/projects/{slug}/content/publication?" + urlencode(
+        {"platform": row.platform, "version": f"{row.task_id}|{row.language}"})
     response = m.templates.TemplateResponse("cms_publication_review.html", {
         "request": request, "project": project, "slug": slug, "publication": row,
         "editorial_review": editorial_review.passages_to_review(
             str(article.get("html") or ""), site_url=str(project.base_url or ""), title=str(article.get("title") or "")),
         "platform_label": LABELS.get(row.platform, row.platform), "msg": msg, "err": err,
+        "edit_url": edit_url, "prepare_url": prepare_url,
+        "editorial_changes_pending": changed and row.state in {"prepared", "draft"},
     })
     response.headers["Cache-Control"] = "no-store"
     return response
@@ -390,6 +414,10 @@ def publication_execute(request: Request, slug: str, publication_id: str,
         limit_operation(m, project, "execute")
         row = workflow.load(m.DB, project_id=str(project.id), publication_id=publication_id)
         require_enabled(m, row.platform)
+        note = require_source_note(m, request, slug, row.task_id)
+        revision = (m._version_d_article(note, row.language) or {}).get("editorial_revision")
+        if revision != row.data.get("editorial_revision"):
+            raise workflow.PublicationError("content_changed", "L’article a changé. Préparez un nouvel aperçu.")
         credentials, _ = connection(m, project, row.platform)
         transport, _ = checked_transport(m, project, row.platform, credentials)
         fp = connection_fingerprint(m, credentials)
@@ -398,11 +426,11 @@ def publication_execute(request: Request, slug: str, publication_id: str,
                        connection_fingerprint=fp, name=name, data=content, transport=transport, approved=False)
         adapter = get_adapter(row.platform, transport=transport, config=row.data["config"])
         draft = source_draft(m, request, slug, row.task_id, row.language, row.data["article"].get("author", ""),
-                             resolve_image=resolve_image, validate=adapter.validate_draft, platform=row.platform)
+                             resolve_image=resolve_image, validate=adapter.validate_draft, platform=row.platform, note=note)
         workflow.execute(m.DB, project_id=str(project.id), publication_id=publication_id, operation=operation,
                          adapter=adapter, connection_fingerprint=fp,
                          current_article_digest=workflow.digest(asdict(draft)), approved=approved,
-                         actor_id=str(request.state.user.id))
+                         actor_id=str(request.state.user.id), source_note_digest=workflow.digest(note))
         m._audit_log(request, action="cms_content." + operation, status="ok", target_type="project", target_id=slug)
         return redirect(m, slug, publication_id, msg="Le suivi de publication a été actualisé.")
     except (CmsError, AdapterError, workflow.PublicationError) as error:
