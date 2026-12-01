@@ -260,3 +260,54 @@ def test_la_note_stockee_garde_le_MARKDOWN_pas_le_html(customer, plan, crawl, mo
     with app_module.DB.session() as db:
         note = json.loads(db.get(app_module.IssueTask, ecrit["id"]).note)
     assert "markdown" in note["versions"][0] and "html" not in note["versions"][0]
+
+
+def test_le_sujet_proche_remonte_les_pages_indexables_du_meme_projet(customer, plan, monkeypatch):
+    client, slug, project_id, _uid = customer
+    with app_module.DB.session() as db:
+        db.get(Project, project_id).base_url = "https://site.fr/atelier"
+        db.commit()
+
+    def page(path, **values):
+        return {"url": f"https://site.fr{path}", "status_code": 200, "lang": "fr",
+                "title": "Réparer un frein hydraulique", **values}
+
+    primary = "/atelier/fr/frein-hydraulique"
+    secondary = "/atelier/fr/regler-frein-hydraulique"
+    pages = [
+        page(secondary, title="Réparer puis régler un frein hydraulique"),
+        page(primary, url="https://site.fr/ancien", final_url=f"https://site.fr{primary}"),
+        page(primary + "/"),
+        page("/autre/fr/par-ne-pas-afficher"),  # Same origin, different Wix site.
+        page("/atelier/fr/no-index", meta_robots="noindex,follow"),
+        page("/atelier/fr/non-indexable", indexable=False),
+        page("/atelier/fr/introuvable", status_code=404),
+        page("/atelier/fr/fiche.pdf", content_type="application/pdf"),
+        page("/atelier/fr/guides"),
+        page("/atelier"),
+        page("/atelier/en/wrong-language", served_lang="en"),
+        page("/atelier/fr/voiture", title="Entretien complet de la voiture"),
+        page("/atelier/fr/redirect", final_url="https://ailleurs.example/fr/frein-hydraulique"),
+    ]
+    monkeypatch.setattr(app_module, "_own_pages_for_project", lambda *args: (pages, "20261201-080000"))
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("The comparison must neither create nor charge for an article")
+
+    monkeypatch.setattr(app_module, "_correction_ai_json", unexpected)
+    monkeypatch.setattr(app_module, "_article_charge", unexpected)
+    page_response = client.get(f"/projects/{slug}/content?lang=en")
+    assert "Some pages already cover a related topic" in page_response.text
+    path = f"/api/projects/{slug}/content/topic-overlap"
+    headers = {app_module._CSRF_HEADER_NAME: client.cookies.get(app_module._CSRF_COOKIE_NAME)}
+    body = {"sujet": "Reparer un frein hydraulique", "route": "/atelier/fr/nouvelle-page"}
+    assert client.post(path, json=body).status_code == 403
+    response = client.post(path, json=body, headers=headers)
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+    found = response.json()["pages"]
+    assert [hit["url"] for hit in found] == [f"https://site.fr{primary}", f"https://site.fr{secondary}"]
+    assert found[0]["shared_terms"] == ["frein", "hydraulique", "reparer"]
+    assert client.post(path, json={**body, "sujet": "cadeau"}, headers=headers).json()["pages"] == []
+    assert client.post(path.replace(slug, "autre-projet"), json=body, headers=headers).status_code == 404
+    pages.clear()
+    assert client.post(path, json=body, headers=headers).json() == {"ok": True, "pages": []}

@@ -62,6 +62,8 @@ Les aperçus Chromium dans `previews/` emploient uniquement un compte et un site
 | Orchestration | Exécution autorisée par niveau, budget, historique des décisions et adaptation du prochain plan | Une proposition refusée n’est pas relancée ; une écriture interrompue n’est pas répétée aveuglément ; les blocages sont expliqués |
 | Visibilité IA | Questions représentatives, réponses/sources conservées, modèles/langues/dates et évolution | Mesure reproductible avec limites documentées ; aucune recommandation par les IA garantie |
 
+Avant une rédaction à la demande dans Contenu, Noyaru compare le sujet aux titres et aux adresses des pages du dernier crawl. Il propose jusqu’à trois pages proches et affiche les termes qu’elles partagent avec le sujet. Le client peut envisager une mise à jour ou continuer avec un nouveau brouillon.
+
 Le réseau de backlinks et la multiplication des plateformes ne sont pas des résultats acquis. Les opportunités existantes restent un module distinct.
 
 Dans Contenu ou depuis un aperçu CMS préparé, « Modifier le brouillon » ouvre le titre visible et le texte Markdown de la langue choisie. L’enregistrement actualise l’article dans Noyaru. Repréparez l’aperçu CMS à partir de cette version pour la relire avant de donner votre accord. Si quelqu’un a enregistré une autre correction entre-temps, ouvrez la version enregistrée avant de reporter vos changements.

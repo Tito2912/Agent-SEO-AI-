@@ -24,7 +24,9 @@ Pure and network-free: it takes crawled pages in and gives findings out.
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any, Iterable
+from urllib.parse import urlsplit
 
 # Words that carry no subject. Both languages, because the sites this product audits are
 # routinely multilingual and a single-language list would let "the"/"les" dominate every overlap.
@@ -299,6 +301,63 @@ def compare(
     # even though it is the one the product deliberately will not act on yet.
     findings.sort(key=lambda f: (f["covered"], -f["match_score"]))
     return findings[: max(0, int(limit))]
+
+
+
+_TOPIC_GENERIC_TERMS = _STRUCTURAL_SLUG_TERMS | frozenset(
+    "guide guides tutorial tutoriel tips conseils debutants beginners article detaille".split())
+
+
+def _fold_accent(term: str) -> str:
+    return "".join(char for char in unicodedata.normalize("NFKD", term) if not unicodedata.combining(char))
+
+
+def _site_relative_path(url: str, prefix: str) -> str:
+    try:
+        path = urlsplit(url).path
+    except ValueError:
+        return ""
+    if prefix and (path == prefix or path.startswith(prefix + "/")):
+        return path[len(prefix):]
+    return path
+
+
+def related_topic_pages(subject: str, pages: Iterable[dict[str, Any]], *,
+                        route: str = "", site_path: str = "") -> list[dict[str, Any]]:
+    """Suggest up to three existing pages with clear vocabulary in common with a proposed topic."""
+    words = {_fold_accent(term): term for term in sorted(_terms(subject))}
+    terms = words.keys() - _TOPIC_GENERIC_TERMS
+    if len(terms) < 2:
+        return []
+    matches = []
+    prefix = site_path.rstrip("/")
+    language = page_language({"url": _site_relative_path(route, prefix)})
+    for page in pages:
+        if not _is_crawlable_page(page):
+            continue
+        url = str(page["url"])
+        path = _site_relative_path(url, prefix)
+        if _is_home_page(path) or _is_listing_page(path):
+            continue
+        relative_page = {**page, "url": path}
+        candidate_language = page_language(relative_page)
+        if language and candidate_language and language != candidate_language:
+            continue
+        candidate = {_fold_accent(term) for term in page_terms(relative_page)} - _TOPIC_GENERIC_TERMS
+        shared = terms & candidate
+        if len(shared) < min(3, len(terms)) or len(shared) * 2 < len(terms):
+            continue
+        matches.append((len(shared), len(shared) / len(terms | candidate), url, {
+            "url": url, "title": str(page.get("title") or "").strip()[:240],
+            "shared_terms": [words[term] for term in sorted(shared)[:8]],
+        }))
+    matches.sort(key=lambda hit: (-hit[0], -hit[1], hit[2]))
+    found = {}
+    for _, _, url, hit in matches:
+        found.setdefault(url.rstrip("/"), hit)
+        if len(found) == 3:
+            break
+    return list(found.values())
 
 
 def summarise(findings: list[dict[str, Any]]) -> dict[str, Any]:
