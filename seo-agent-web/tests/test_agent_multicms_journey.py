@@ -313,6 +313,7 @@ def test_invalid_conversion_observations_keep_the_form_and_store_nothing(journey
     response = post(journey, "agent/results/conversions", **conversion_form(**overrides))
     assert response.status_code == 422 and response.headers["cache-control"] == "no-store"
     assert 'id="conversions" open' in response.text and 'value="Demandes de devis"' in response.text
+    assert f'action="/projects/{journey["slug"]}/agent/results" class="cms-form"' in response.text
     with m.DB.session() as db:
         assert not list(db.scalars(select(AgentPageEvent).where(AgentPageEvent.project_id == journey["project_id"])))
 
@@ -536,8 +537,8 @@ def test_refresh_recovers_the_interrupted_draft_on_the_bound_connection(journey,
     assert "Le brouillon est enregistré dans votre CMS" in journey["client"].get(recovered.headers["location"]).text
 
 
-@pytest.mark.parametrize("has_receipt", [True, False], ids=["dated-receipt", "missing-receipt"])
-def test_publication_measurement_uses_its_immutable_receipt_date(journey, stored_article, monkeypatch, has_receipt):
+@pytest.mark.parametrize("receipt_page", [first.URL, None, first.OTHER], ids=["dated-receipt", "missing-receipt", "other-url"])
+def test_publication_measurement_uses_its_immutable_receipt_date(journey, stored_article, monkeypatch, receipt_page):
     with m.DB.session() as db:
         publication = CmsPublication(project_id=journey["project_id"], task_id=stored_article,
             created_by=journey["member"], platform="wordpress", language="fr", intent_key="dated-publication",
@@ -546,23 +547,66 @@ def test_publication_measurement_uses_its_immutable_receipt_date(journey, stored
         db.add(publication)
         db.flush()
         publication_id = publication.id
-        if has_receipt:
+        if receipt_page:
             db.add(AgentPageEvent(project_id=journey["project_id"], event_key="cms:" + publication_id + ":published",
-                page_url=first.URL, kind="publication_accepted", data={"publication_id": publication_id},
+                page_url=receipt_page, kind="publication_accepted", data={"publication_id": publication_id},
                 created_at=datetime(2026, 11, 15, 1, tzinfo=timezone.utc)))
         db.commit()
-    monkeypatch.setattr(agent_routes.agent_gsc, "_today_pacific", lambda: date(2026, 11, 18))
-    monkeypatch.setattr(m, "_gsc_live_credentials", lambda **kwargs: pytest.fail("Window is too recent"))
-    response = post(journey, "agent/results", publication_id=publication_id, days="7")
-    assert response.status_code == (303 if has_receipt else 409)
+
+    current_day = date(2026, 11, 18)
+    monkeypatch.setattr(agent_routes.agent_gsc, "_today_pacific", lambda: current_day)
+    monkeypatch.setattr(m, "_gsc_live_credentials", lambda **kwargs: pytest.fail("No Search Console calls on GET or before the available date"))
+    path = f'/projects/{journey["slug"]}/agent/results'
+    page = journey["client"].get(path)
+    assert page.status_code == 200 and "Entretien vélo" in page.text
+    if receipt_page != first.URL:
+        assert "La date de publication confirmée est indisponible." in page.text
+        assert 'name="publication_id"' not in page.text
+        assert post(journey, "agent/results", publication_id=publication_id, days="7").status_code == 409
+        return
+
+    tracked = page.context["tracked_publications"][0]
+    assert tracked["changed"] == date(2026, 11, 14)
+    assert [(window["days"], window["available_from"], window["ready"]) for window in tracked["windows"]] == [
+        (7, date(2026, 11, 24), False), (28, date(2026, 12, 15), False),
+    ]
+    assert "2026-11-24" in page.text and "2026-12-15" in page.text
+    assert 'name="publication_id"' not in page.text
+    assert post(journey, "agent/results", publication_id=publication_id, days="7").status_code == 303
     with m.DB.session() as db:
         measurement = db.scalar(select(AgentPageEvent).where(AgentPageEvent.project_id == journey["project_id"],
                                                             AgentPageEvent.kind == "search_comparison"))
-        if has_receipt:
-            assert measurement.data["change_date"] == "2026-11-14"  # Search Console uses Pacific dates.
-            assert measurement.data["change_source"] == "cms_publication"
-        else:
-            assert measurement is None
+        assert measurement.data["change_date"] == "2026-11-14"  # Search Console uses Pacific dates.
+        assert measurement.data["change_source"] == "cms_publication"
+
+    current_day = date(2026, 11, 24)
+    page = journey["client"].get(path)
+    assert f'name="publication_id" value="{publication_id}"' in page.text
+    assert [window["ready"] for window in page.context["tracked_publications"][0]["windows"]] == [True, False]
+
+    @contextmanager
+    def credentials(**kwargs):
+        yield Path("fictional-credentials.json"), "test", ""
+
+    def fetch(**kwargs):
+        return {"ok": True, "complete": True, "dimension": "page", "filters": {"type": "web"},
+                "page_url": kwargs["page_url"], "property": kwargs["property_url"],
+                "start_date": kwargs["start_date"].isoformat(), "end_date": kwargs["end_date"].isoformat(), "rows": []}
+
+    monkeypatch.setattr(m, "_gsc_live_credentials", credentials)
+    monkeypatch.setattr(m, "_load_gsc_fetch_module", lambda: object())
+    monkeypatch.setattr(m, "_gsc_property_candidates", lambda *args: ["sc-domain:atelier.example"])
+    monkeypatch.setattr(agent_routes.agent_gsc, "fetch_page_period", fetch)
+    assert post(journey, "agent/results", publication_id=publication_id, days="7").status_code == 303
+
+    page = journey["client"].get(path + "?lang=en")
+    short, long = page.context["tracked_publications"][0]["windows"]
+    assert short["comparable"] and not long["ready"]
+    assert f'href="#measurement-{short["event"].id}"' in page.text
+    assert f'id="measurement-{short["event"].id}"' in page.text
+    assert "View saved comparison" in page.text
+    assert 'name="publication_id"' not in page.text
+    assert journey["stranger"].get(path).status_code == 404
 
 
 @pytest.mark.parametrize("platform", ["wordpress", "webflow"], ids=["wordpress", "webflow-item"])

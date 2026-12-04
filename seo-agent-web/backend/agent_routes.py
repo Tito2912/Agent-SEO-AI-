@@ -24,6 +24,8 @@ _CALENDAR_EVENT = "editorial_date"
 _REVIEW_EVENT = "intent_review"
 _CONVERSION_EVENT = "conversion_comparison"
 _PERIOD_FIELDS = ("before_start", "before_end", "after_start", "after_end")
+_SEARCH_WINDOWS = (7, 28)
+_PUBLICATION_EVENT = "publication_accepted"
 
 
 def app_module():
@@ -53,6 +55,52 @@ def _measurement_scope(event):
     return (event.page_url, *(event.data.get(field) for field in _PERIOD_FIELDS))
 
 
+def _publication_receipt_key(publication_id):
+    return f"cms:{publication_id}:published"
+
+
+def _publication_day(event):
+    accepted_at = event.created_at
+    if accepted_at.tzinfo is None:
+        accepted_at = accepted_at.replace(tzinfo=timezone.utc)
+    return accepted_at.astimezone(ZoneInfo("America/Los_Angeles")).date()
+
+
+def _search_dates(changed, days):
+    return (
+        changed - timedelta(days=days), changed - timedelta(days=1),
+        changed + timedelta(days=1), changed + timedelta(days=days),
+    )
+
+
+def _search_available_from(after_end):
+    return after_end + timedelta(days=agent_gsc.FINAL_DATA_LAG_DAYS)
+
+
+def _publication_tracking(publications, receipts, search_by_scope):
+    today = agent_gsc._today_pacific()
+    tracking = []
+    for publication in publications:
+        receipt = receipts.get(_publication_receipt_key(publication.id))
+        changed = _publication_day(receipt) if receipt and receipt.page_url == publication.remote_url else None
+        windows = []
+        if changed:
+            for days in _SEARCH_WINDOWS:
+                dates = _search_dates(changed, days)
+                available_from = _search_available_from(dates[-1])
+                scope = (publication.remote_url, *(value.isoformat() for value in dates))
+                result = search_by_scope.get(scope)
+                comparison = result.data.get("comparison", {}) if result else {}
+                windows.append({
+                    "days": days, "available_from": available_from, "ready": available_from <= today,
+                    "event": result, "comparable": comparison.get("comparable") is True,
+                    "failed_attempt": bool(comparison and comparison.get("reason") != "period_not_final"
+                                           and not comparison.get("comparable")),
+                })
+        tracking.append({"publication": publication, "changed": changed, "windows": windows})
+    return tracking
+
+
 def _results_response(request, slug, project, *, msg="", err="", conversion_form=None, conversion_error=""):
     m = app_module()
     with m.DB.session() as db:
@@ -60,24 +108,36 @@ def _results_response(request, slug, project, *, msg="", err="", conversion_form
         history = history.order_by(AgentPageEvent.created_at.desc(), AgentPageEvent.id.desc()).limit(20)
         events = list(db.scalars(history.where(AgentPageEvent.kind == "search_comparison")))
         conversions = list(db.scalars(history.where(AgentPageEvent.kind == _CONVERSION_EVENT)))
-        publications = list(db.scalars(select(CmsPublication).where(CmsPublication.project_id == project.id,
-                                      CmsPublication.state == "published").order_by(CmsPublication.updated_at.desc()).limit(30)))
+        publications = [
+            publication for publication in db.scalars(select(CmsPublication).where(
+                CmsPublication.project_id == project.id, CmsPublication.state == "published",
+            ).order_by(CmsPublication.updated_at.desc()).limit(30))
+            if publication.remote_url and project_page(project, publication.remote_url)
+        ]
+        receipt_keys = [_publication_receipt_key(publication.id) for publication in publications]
+        receipts = {}
+        if receipt_keys:
+            receipts = {event.event_key: event for event in db.scalars(select(AgentPageEvent).where(
+                AgentPageEvent.project_id == project.id, AgentPageEvent.kind == _PUBLICATION_EVENT,
+                AgentPageEvent.event_key.in_(receipt_keys),
+            ))}
 
     # Dates and page must match exactly. A refreshed Search Console report can share
     # the same scope, so attach each saved conversion to just the first matching card.
     search_by_scope = {}
     for event in events:
-        search_by_scope.setdefault(_measurement_scope(event), event.id)
+        search_by_scope.setdefault(_measurement_scope(event), event)
     linked_conversions, standalone_conversions = {}, []
     for conversion in conversions:
-        search_id = search_by_scope.get(_measurement_scope(conversion))
-        if search_id:
-            linked_conversions.setdefault(search_id, []).append(conversion)
+        search = search_by_scope.get(_measurement_scope(conversion))
+        if search:
+            linked_conversions.setdefault(search.id, []).append(conversion)
         else:
             standalone_conversions.append(conversion)
+    tracked_publications = _publication_tracking(publications, receipts, search_by_scope)
     response = m.templates.TemplateResponse("agent_results.html", {
         "request": request, "project": project, "slug": slug, "events": events,
-        "publications": publications, "msg": msg, "err": err, "linked_conversions": linked_conversions,
+        "tracked_publications": tracked_publications, "msg": msg, "err": err, "linked_conversions": linked_conversions,
         "standalone_conversions": standalone_conversions, "conversion_form": conversion_form or {},
         "conversion_error": conversion_error,
     }, status_code=422 if conversion_error else 200)
@@ -162,34 +222,31 @@ def agent_measure_page(request: Request, slug: str, page_url: str = Form(default
             page_url = publication.remote_url or ""
             event = db.scalar(select(AgentPageEvent).where(
                 AgentPageEvent.project_id == project.id,
-                AgentPageEvent.event_key == "cms:" + publication.id + ":published",
-                AgentPageEvent.kind == "publication_accepted"))
-            if event is None:
+                AgentPageEvent.event_key == _publication_receipt_key(publication.id),
+                AgentPageEvent.kind == _PUBLICATION_EVENT))
+            if event is None or event.page_url != page_url:
                 raise HTTPException(409, "publication_date_unavailable")
-            changed_at = event.created_at
-            if changed_at.tzinfo is None:
-                changed_at = changed_at.replace(tzinfo=timezone.utc)
-            change_date = changed_at.astimezone(ZoneInfo("America/Los_Angeles")).date().isoformat()
+            change_date = _publication_day(event).isoformat()
             change_source = "cms_publication"
     try:
         changed = date.fromisoformat(change_date)
-        if days not in {7, 28} or not project_page(project, page_url):
+        if days not in _SEARCH_WINDOWS or not project_page(project, page_url):
             raise ValueError()
-    except ValueError:
+        before_start, before_end, after_start, after_end = _search_dates(changed, days)
+        available_from = _search_available_from(after_end)
+    except (ValueError, OverflowError):
         return RedirectResponse(m._path_with_flash(f"/projects/{slug}/agent/results",
                 err="Choisissez une page de ce site, une date et une durée valide."), status_code=303)
     retry = m._rate_limit_retry_after(bucket="agent_page_results", subject=str(project.id), limit=10, window_s=86400)
     if isinstance(retry, int):
         return RedirectResponse(m._path_with_flash(f"/projects/{slug}/agent/results",
                 err="Le nombre de mesures de la journée est atteint. Retrouvez les résultats déjà enregistrés."), status_code=303)
-    before_start, before_end = changed - timedelta(days=days), changed - timedelta(days=1)
-    after_start, after_end = changed + timedelta(days=1), changed + timedelta(days=days)
     comparison = {"comparable": False, "reason": "period_not_final", "before": {}, "after": {}, "changes": {}}
     _, cfg, _ = m._effective_project_crawl_settings(slug, config_path=m.DEFAULT_CONFIG if m.DEFAULT_CONFIG.exists() else None,
                                                    project_settings=project.settings or {})
     if cfg.get("enabled") is False:
         comparison["reason"] = "search_disabled"
-    elif after_end <= agent_gsc._today_pacific() - timedelta(days=agent_gsc.FINAL_DATA_LAG_DAYS):
+    elif available_from <= agent_gsc._today_pacific():
         with m._gsc_live_credentials(user_id=str(project.owner_user_id), slug=slug) as (credentials, _, _):
             if credentials:
                 fetch = m._load_gsc_fetch_module()
@@ -210,7 +267,7 @@ def agent_measure_page(request: Request, slug: str, page_url: str = Form(default
     data = {"comparison": comparison, "change_date": change_date, "change_source": change_source, "days": days,
             "before_start": before_start.isoformat(), "before_end": before_end.isoformat(),
             "after_start": after_start.isoformat(), "after_end": after_end.isoformat(),
-            "available_from": (after_end + timedelta(days=agent_gsc.FINAL_DATA_LAG_DAYS)).isoformat()}
+            "available_from": available_from.isoformat()}
     with m.DB.session() as db:
         event = db.scalar(select(AgentPageEvent).where(AgentPageEvent.project_id == project.id,
                                                       AgentPageEvent.event_key == event_key))

@@ -166,6 +166,20 @@ nulle ne donne pas de pourcentage infini. Le delta de CTR reste une fraction
 Il faut une source autorisée distincte pour les contacts/commandes ; aucun revenu
 ni client n'est déduit de clics, d'impressions ou d'une amélioration technique.
 
+### Suivi des pages publiées
+
+Dans **Résultats par page**, **Suivre les pages publiées** présente les
+publications CMS récentes dont l’adresse appartient au projet. La date de
+référence vient du reçu de publication en heure du Pacifique. Lorsque le
+reçu manque, l’interface indique que la date est indisponible.
+
+Pour chaque adresse, le suivi indique à partir de quand une mesure peut
+être demandée à 7 ou 28 jours. Le calcul exclut le jour de publication
+et tient compte du délai des données définitives de Search Console.
+Les rapports récents sur la même adresse et les mêmes dates restent
+accessibles depuis le suivi, y compris les tentatives sans résultat
+comparable. Le rapport est récupéré quand le client le demande.
+
 ### Conversions observées par page
 
 Dans **Plan d’action → Résultats par page**, ouvrez **Saisir les conversions
