@@ -26,13 +26,53 @@
 {% if err %}<p class="alert error" role="alert">{{ tr(err) }}</p>{% elif msg %}<p class="alert ok" role="status">{{ tr(msg) }}</p>{% endif %}
 <section class="card"><h2>{{ tr("Mesurer une page") }}</h2>
 <p class="muted">{{ tr("Comparez les données Search Console de deux périodes de même durée, autour d’une modification. Le jour du changement est exclu.") }}</p>
-<form method="post" class="cms-form"><input type="hidden" name="_csrf" value="{{ request.state.csrf_token or '' }}">
+<form method="post" action="/projects/{{ slug }}/agent/results" class="cms-form"><input type="hidden" name="_csrf" value="{{ request.state.csrf_token or '' }}">
 <label>{{ tr("Adresse de la page sur votre site") }}<input type="url" name="page_url" required></label>
 <label>{{ tr("Date de modification indiquée par vous") }}<input type="date" name="change_date" required></label>
 <label>{{ tr("Durée de chaque période") }}<select name="days"><option value="28">{{ tr("28 jours avant et après") }}</option><option value="7">{{ tr("7 jours avant et après") }}</option></select></label>
 <button class="btn primary">{{ tr("Récupérer les données de cette page") }}</button></form>
 </section>
-{% if publications %}<details class="card"><summary>{{ tr("Mesurer une publication suivie par Noyaru") }}</summary>{% for publication in publications if publication.remote_url %}<form method="post"><input type="hidden" name="_csrf" value="{{ request.state.csrf_token or '' }}"><input type="hidden" name="publication_id" value="{{ publication.id }}"><input type="hidden" name="days" value="28"><button class="btn">{{ publication.data.article.title }}</button></form>{% endfor %}</details>{% endif %}
+{% if tracked_publications %}
+<details class="card">
+  <summary>{{ tr("Suivre les pages publiées") }}</summary>
+  <p class="muted small">{{ tr("Les dates suivent le calendrier de Search Console, en heure du Pacifique.") }}</p>
+  {% for entry in tracked_publications %}
+  {% set publication = entry.publication %}
+  <section class="card">
+    {% set article = publication.data.get('article') %}
+    {% if article is mapping and article.title %}<h3>{{ article.title }}</h3>{% endif %}
+    <p style="overflow-wrap:anywhere"><a href="{{ publication.remote_url }}">{{ publication.remote_url }}</a></p>
+    {% if entry.changed %}
+      <p class="muted">{{ tr("Date du reçu de publication CMS") }} — {{ entry.changed }}</p>
+      <div class="cms-comparison">
+        {% for window in entry.windows %}
+        <div>
+          <h4>{{ tr("7 jours avant et après") if window.days == 7 else tr("28 jours avant et après") }}</h4>
+          {% if window.comparable %}
+            <a href="#measurement-{{ window.event.id }}">{{ tr("Voir la comparaison enregistrée") }}</a>
+          {% elif window.ready %}
+            {% if window.failed_attempt %}
+              <p><a href="#measurement-{{ window.event.id }}">{{ tr("Voir la dernière tentative de mesure") }}</a></p>
+            {% endif %}
+            <form method="post" action="/projects/{{ slug }}/agent/results" class="cms-form">
+              <input type="hidden" name="_csrf" value="{{ request.state.csrf_token or '' }}">
+              <input type="hidden" name="publication_id" value="{{ publication.id }}">
+              <input type="hidden" name="days" value="{{ window.days }}">
+              <button class="btn">{{ tr("Récupérer les données de cette période") }}</button>
+            </form>
+          {% else %}
+            <p>{{ tr("Nouvelle mesure possible à partir du") }} {{ window.available_from }}.</p>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p>{{ tr("La date de publication confirmée est indisponible.") }}</p>
+    {% endif %}
+  </section>
+  {% endfor %}
+</details>
+{% endif %}
 <details class="card" id="conversions"{% if conversion_error %} open{% endif %}>
   <summary>{{ tr("Saisir les conversions d’une page") }}</summary>
   <p>{{ tr("Relevez les totaux de deux périodes terminées de même durée. Utilisez le même rapport, la même page et les mêmes filtres pour les deux périodes.") }}</p>
@@ -68,7 +108,7 @@
     <button class="btn primary">{{ tr("Enregistrer les conversions") }}</button>
   </form>
 </details>
-{% for event in events %}{% set result=event.data.comparison %}<section class="card">
+{% for event in events %}{% set result=event.data.comparison %}<section class="card" id="measurement-{{ event.id }}">
 <h2 style="overflow-wrap:anywhere">{{ event.page_url }}</h2>
 <p class="muted">{{ tr("Modification") }} : {{ event.data.change_date }} · {% if event.data.change_source == 'cms_publication' %}{{ tr("date de publication confirmée par le CMS") }}{% else %}{{ tr("date indiquée par vous") }}{% endif %}</p>
 {% if result.comparable %}
