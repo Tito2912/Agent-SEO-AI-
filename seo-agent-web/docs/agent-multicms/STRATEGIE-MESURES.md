@@ -166,6 +166,25 @@ nulle ne donne pas de pourcentage infini. Le delta de CTR reste une fraction
 Il faut une source autorisée distincte pour les contacts/commandes ; aucun revenu
 ni client n'est déduit de clics, d'impressions ou d'une amélioration technique.
 
+### Conversions observées par page
+
+Dans **Plan d’action → Résultats par page**, ouvrez **Saisir les conversions
+d’une page** et recopiez les totaux d’un rapport dont vous disposez. Identifiez
+le rapport et la conversion suivie, par exemple les demandes de devis ou les
+commandes. Gardez la même page et les mêmes filtres sur les deux périodes
+terminées, de même durée et sans chevauchement. Saisissez zéro lorsque le
+rapport indique zéro. Le formulaire attend uniquement les totaux.
+
+Noyaru affiche les deux valeurs et leur écart. Si l’adresse et les quatre dates
+coïncident avec une mesure Search Console, les conversions apparaissent sur la
+même carte. Elles restent consultables lorsque Search Console est indisponible.
+Pour corriger un total, saisissez à nouveau la même page, le même rapport, la
+même conversion et les mêmes dates.
+
+Les totaux viennent du rapport déclaré. Le rapprochement décrit l’évolution
+observée sur les périodes choisies. L’effet d’une modification précise reste
+à établir. La saisie se fait sans connexion ni collecte automatique.
+
 ## Validation locale
 
 Tests dédiés : `test_agent_strategy.py`, `test_agent_results.py`. Ils couvrent

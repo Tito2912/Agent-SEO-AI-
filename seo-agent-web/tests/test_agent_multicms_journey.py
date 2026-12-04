@@ -252,6 +252,71 @@ def test_page_results_use_real_scoped_periods_and_exclude_change_day(journey, mo
     assert not board.context["events"]  # A measurement is not an accepted CMS publication.
 
 
+def conversion_form(**overrides):
+    return {
+        "page_url": first.URL, "source": "Rapport des formulaires", "metric": "Demandes de devis",
+        "before_start": "2026-09-24", "before_end": "2026-09-30",
+        "after_start": "2026-10-02", "after_end": "2026-10-08",
+        "before_count": "0", "after_count": "6",
+        **overrides,
+    }
+
+
+def test_conversions_are_saved_without_gsc_and_linked_to_matching_search_periods(journey, monkeypatch):
+    @contextmanager
+    def unavailable(**kwargs):
+        yield None, "", ""
+
+    monkeypatch.setattr(m, "_gsc_live_credentials", lambda **kwargs: pytest.fail("Conversion entry needs no provider"))
+    monkeypatch.setattr(agent_routes.agent_gsc, "_today_pacific", lambda: date(2026, 11, 18))
+    suffix = "agent/results/conversions"
+    result = post(journey, suffix, **conversion_form())
+    assert result.status_code == 303
+    page = journey["client"].get(result.headers["location"])
+    assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
+    assert "Demandes de devis" in page.text and "Rapport des formulaires" in page.text
+    assert "<td>0</td>" in page.text and "<td>+6</td>" in page.text
+
+    # A corrected total updates the same project/page/source/metric/period record.
+    assert post(journey, suffix, **conversion_form(source="rapport des formulaires", after_count="4")).status_code == 303
+    assert post(journey, suffix, **conversion_form(metric="Commandes", before_count="3", after_count="2")).status_code == 303
+    separate_dates = conversion_form(
+        before_start="2026-09-23", before_end="2026-09-29", after_start="2026-10-01", after_end="2026-10-07",
+    )
+    assert post(journey, suffix, **separate_dates).status_code == 303
+
+    monkeypatch.setattr(m, "_gsc_live_credentials", unavailable)
+    assert post(journey, "agent/results", page_url=first.URL, change_date="2026-10-01", days="7").status_code == 303
+    page = journey["client"].get(f'/projects/{journey["slug"]}/agent/results?lang=en')
+    assert page.status_code == 200
+    assert "Conversions entered for these periods" in page.text
+    assert page.text.count("Demandes de devis") == 2  # Each saved period appears once.
+    assert "Change in conversions" in page.text and "<td>+4</td>" in page.text and "<td>-1</td>" in page.text
+    assert len(page.context["standalone_conversions"]) == 1
+    assert len(page.context["linked_conversions"][page.context["events"][0].id]) == 2
+    assert journey["stranger"].get(f'/projects/{journey["slug"]}/agent/results').status_code == 404
+
+
+@pytest.mark.parametrize("overrides", [
+    {"page_url": "https://another.example/"},
+    {"before_end": "2026-10-02"},
+    {"after_end": "2026-10-10"},
+    {"after_start": "9999-10-01", "after_end": "9999-10-07"},
+    {"after_count": ""},
+    {"after_count": "-1"},
+    {"after_count": "1.5"},
+    {"before_count": "10000000000"},
+    {"source": " "},
+], ids=["external-page", "overlap", "different-lengths", "future", "missing", "negative", "fractional", "too-large",
+        "missing-source"])
+def test_invalid_conversion_observations_keep_the_form_and_store_nothing(journey, overrides):
+    response = post(journey, "agent/results/conversions", **conversion_form(**overrides))
+    assert response.status_code == 422 and response.headers["cache-control"] == "no-store"
+    assert 'id="conversions" open' in response.text and 'value="Demandes de devis"' in response.text
+    with m.DB.session() as db:
+        assert not list(db.scalars(select(AgentPageEvent).where(AgentPageEvent.project_id == journey["project_id"])))
+
+
 def test_a_recent_change_does_not_invent_results_or_call_google(journey, monkeypatch):
     monkeypatch.setattr(m, "_gsc_live_credentials", lambda **kwargs: pytest.fail("Window is too recent"))
     monkeypatch.setattr(agent_routes.agent_gsc, "_today_pacific", lambda: date(2026, 11, 18))
