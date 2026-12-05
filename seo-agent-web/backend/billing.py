@@ -754,11 +754,31 @@ def plan_key_for_subscription(sub) -> str:
     return derived if derived in plan_catalog() else "free"
 
 
+def has_test_feature_access(user_id: str) -> bool:
+    """Check the account configured by the operator, independently of staff privileges."""
+    configured_id = _env("NOYARU_TEST_FEATURE_ACCOUNT_ID")
+    return bool(configured_id and configured_id == str(user_id or "").strip())
+
+
+def feature_plan_key(db: Session, *, user_id: str) -> str:
+    """Return the feature tier without changing the account's Stripe subscription."""
+    if has_test_feature_access(user_id):
+        return "business"
+    return effective_plan_key(db, user_id=user_id)
+
+
 def plan_limits(db: Session, *, user_id: str) -> dict[str, int]:
     plan_key = effective_plan_key(db, user_id=user_id)
     cat = plan_catalog()
     limits = (cat.get(plan_key, {}) or {}).get("limits")
-    return dict(limits) if isinstance(limits, dict) else {}
+    if not isinstance(limits, dict):
+        return {}
+    if has_test_feature_access(user_id):
+        return {
+            key: 0 if key == "projects" or key.endswith("_month") else value
+            for key, value in limits.items()
+        }
+    return dict(limits)
 
 
 def remaining_quota(db: Session, *, user_id: str, metric: str) -> int | None:
