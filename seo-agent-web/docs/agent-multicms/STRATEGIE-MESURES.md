@@ -222,6 +222,11 @@ Une commande est comptée une fois par session quand Stripe confirme le
 paiement et que le lien et la référence correspondent. Le secret du pilote
 est dédié à cet endpoint.
 
+En préproduction, gardez l’authentification HTTP du site pour les visiteurs.
+Lorsque le pilote est configuré, les requêtes POST vers son endpoint sont
+authentifiées par la signature Stripe. Dans Stripe, vérifiez une livraison
+réussie, puis renvoyez le même événement et contrôlez que le total reste à un.
+
 Une mesure de `https://prosperfactory.com/fr/` affiche les commandes de test
 reçues pour les mêmes dates, en heure du Pacifique. Le stockage conserve le
 jour et des empreintes techniques pour le comptage et la déduplication.
