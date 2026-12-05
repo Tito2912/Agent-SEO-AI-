@@ -3573,6 +3573,8 @@
   "Voir la dernière tentative de mesure": "View the latest measurement attempt",
   "Récupérer les données de cette période": "Retrieve data for this period",
   "La date de publication confirmée est indisponible.": "The confirmed publication date is unavailable.",
+  "Commandes Stripe confirmées en mode test": "Stripe orders confirmed in test mode",
+  "Ces totaux comptent les sessions de test reçues par Noyaru pour cette page.": "These totals count the test sessions Noyaru received for this page.",
   "Suivez les données de recherche et les conversions observées pour chaque page.": "Track search data and observed conversions for each page.",
   "Saisir les conversions d’une page": "Enter conversions for a page",
   "Relevez les totaux de deux périodes terminées de même durée. Utilisez le même rapport, la même page et les mêmes filtres pour les deux périodes.": "Enter totals from two completed periods of equal length. Use the same report, page and filters for both periods.",

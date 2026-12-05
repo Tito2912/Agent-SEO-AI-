@@ -12,7 +12,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
-from . import agent_strategy, agent_gsc, agent_results
+from . import agent_strategy, agent_gsc, agent_results, stripe_prosperfactory
 from .cms_publication import digest
 from .models import AgentActionChoice, AgentPageEvent, CmsPublication, Project
 
@@ -107,6 +107,7 @@ def _results_response(request, slug, project, *, msg="", err="", conversion_form
         history = select(AgentPageEvent).where(AgentPageEvent.project_id == project.id)
         history = history.order_by(AgentPageEvent.created_at.desc(), AgentPageEvent.id.desc()).limit(20)
         events = list(db.scalars(history.where(AgentPageEvent.kind == "search_comparison")))
+        stripe_test_totals = stripe_prosperfactory.totals_by_measurement(db, project, events)
         conversions = list(db.scalars(history.where(AgentPageEvent.kind == _CONVERSION_EVENT)))
         publications = [
             publication for publication in db.scalars(select(CmsPublication).where(
@@ -139,10 +140,35 @@ def _results_response(request, slug, project, *, msg="", err="", conversion_form
         "request": request, "project": project, "slug": slug, "events": events,
         "tracked_publications": tracked_publications, "msg": msg, "err": err, "linked_conversions": linked_conversions,
         "standalone_conversions": standalone_conversions, "conversion_form": conversion_form or {},
-        "conversion_error": conversion_error,
+        "conversion_error": conversion_error, "stripe_test_totals": stripe_test_totals,
     }, status_code=422 if conversion_error else 200)
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@router.post("/stripe/prosperfactory/test-events")
+async def stripe_prosperfactory_test_event(request: Request):
+    pilot = stripe_prosperfactory.configuration()
+    if pilot is None:
+        raise HTTPException(404, "stripe_pilot_unavailable")
+    signature = request.headers.get("stripe-signature")
+    if not signature:
+        raise HTTPException(400, "invalid_signature")
+    m = app_module()
+    payload = await m._buffer_body_for_downstream(request)
+    try:
+        event = stripe_prosperfactory.verified_event(payload, signature, pilot)
+    except ValueError:
+        raise HTTPException(400, "invalid_signature") from None
+    paid = stripe_prosperfactory.paid_session(event, pilot)
+    if paid:
+        with m.DB.session() as db:
+            page_url = pilot.page_for(db.get(Project, pilot.project_id))
+            if not page_url:
+                raise HTTPException(503, "stripe_pilot_project_unavailable")
+            stripe_prosperfactory.record_payment(db, pilot, page_url, *paid)
+            db.commit()
+    return {"ok": True}
 
 
 @router.get("/projects/{slug}/agent/results")
