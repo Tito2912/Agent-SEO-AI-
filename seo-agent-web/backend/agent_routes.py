@@ -147,7 +147,8 @@ def _results_response(request, slug, project, *, msg="", err="", conversion_form
     return response
 
 
-@router.post(stripe_prosperfactory.WEBHOOK_PATH)
+# The static UX inventory reads route paths as literals.
+@router.post("/stripe/prosperfactory/test-events")
 async def stripe_prosperfactory_test_event(request: Request):
     pilot = stripe_prosperfactory.configuration()
     if pilot is None:
