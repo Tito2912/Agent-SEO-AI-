@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import time
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import unquote, urlsplit
 from zoneinfo import ZoneInfo
@@ -400,8 +401,17 @@ def agent_board(request: Request, slug: str, msg: str = "", err: str = ""):
     calendar = [{**item, "review": _review_for(item, reviews)} for item in sorted(
         scheduled.values(), key=lambda item: (item["date"], item["subject"].casefold(), item["key"])
     )]
+    auto = m._reglages_contenu_auto(project.settings)
+    auto_active = auto["enabled"] and m.automation_mandates.approved(project, "content_schedule")
+    now = time.time()
+    preparation_slots = [
+        {"datetime": slot.isoformat(), "label": m._dire_creneau(slot, auto, maintenant=now)}
+        for slot in m._creneaux_des_30_prochains_jours(auto, maintenant=now)
+    ] if auto_active else []
     response = m.templates.TemplateResponse("agent_board.html", {
         "request": request, "project": project, "slug": slug, "actions": actions, "calendar": calendar,
+        "preparation_slots": preparation_slots, "auto_schedule_active": auto_active,
+        "auto_publication_mode": auto["publication"],
         "profile": settings.get("business_context") or {}, "search": settings.get("search") or {},
         "events": events, "publications": publications, "dismissed": dismissed, "msg": msg, "err": err,
     })

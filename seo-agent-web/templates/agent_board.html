@@ -33,12 +33,32 @@
   <form method="post" action="/projects/{{ slug }}/agent/refresh"><input type="hidden" name="_csrf" value="{{ request.state.csrf_token or '' }}"><button class="btn">{{ tr("Actualiser avec Search Console") }}</button></form>
   {% if search.ok %}<p class="muted small">{{ tr("Données de recherche") }} : {{ search.start_date }} → {{ search.end_date }}. {{ search.data_delay_hint or '' }}</p>{% else %}<p class="muted small">{{ tr("Sans données Search Console récentes, les propositions reposent sur l’analyse et vos priorités.") }} <a href="/projects/{{ slug }}/performance">{{ tr("Vérifier la connexion") }}</a></p>{% endif %}
 </section>
-<section class="card" id="calendrier-editorial">
+<section class="card" id="calendrier-editorial" style="scroll-margin-top:100px">
   <h2>{{ tr("Calendrier éditorial") }}</h2>
+  <h3>{{ tr("Créneaux de rédaction automatique") }}</h3>
+  {% if auto_schedule_active %}
+    {% if auto_publication_mode == 'verification' %}
+      <p class="muted">{{ tr("Ces créneaux indiquent quand Noyaru prévoit de préparer un article. Sa publication attend votre validation et la fusion de la proposition GitHub.") }}</p>
+    {% else %}
+      <p class="muted">{{ tr("Ces créneaux indiquent quand Noyaru prévoit de préparer un article. La fusion dépend des contrôles du dépôt GitHub.") }}</p>
+    {% endif %}
+    <h4>{{ tr("30 prochains jours") }}</h4>
+    {% if preparation_slots %}
+      <ul>
+        {% for slot in preparation_slots %}<li><time datetime="{{ slot.datetime }}">{{ slot.label }}</time></li>{% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted">{{ tr("Aucun créneau prévu dans les 30 prochains jours.") }}</p>
+    {% endif %}
+  {% else %}
+    <p class="muted">{{ tr("Aucune rédaction automatique active.") }}</p>
+  {% endif %}
+  <p><a class="btn" href="/projects/{{ slug }}/content#redaction-automatique">{{ tr("Réglages de rédaction automatique") }}</a></p>
+  <h3>{{ tr("Dates choisies manuellement") }}</h3>
   {% for item in calendar %}
   <article class="card">
     <p><time datetime="{{ item.date }}">{{ item.date }}</time></p>
-    <h3>{{ item.subject }}</h3>
+    <h4>{{ item.subject }}</h4>
     <p>{{ tr(item.title) }}</p>
     {% if item.page_url %}<p class="muted" style="overflow-wrap:anywhere">{{ item.page_url }}</p>{% endif %}
     <p class="muted small">{{ tr("Intention de recherche estimée") }} · {{ intent_label(item.estimated_intent) }}</p>
