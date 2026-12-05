@@ -37098,6 +37098,18 @@ def _dire_creneau(creneau: "datetime | None", auto: dict[str, Any], *, maintenan
         fuseau=i18n.tr_current(dict(_FUSEAUX_AUTO).get(auto["fuseau"], auto["fuseau"])))
 
 
+def _creneaux_des_30_prochains_jours(auto: dict[str, Any], *, maintenant: float) -> list[datetime]:
+    """Projette la cadence enregistrée sans modifier le projet ni réserver de créneau."""
+    fin = datetime.fromtimestamp(maintenant, _fuseau_auto(auto["fuseau"])) + timedelta(days=30)
+    prochain = _prochain_creneau(auto, maintenant=maintenant)
+    creneaux = []
+    while prochain is not None and prochain < fin:
+        creneaux.append(prochain)
+        passage = max(maintenant, prochain.timestamp())
+        prochain = _prochain_creneau({**auto, "last_run": passage}, maintenant=passage)
+    return creneaux
+
+
 def _business_facts_page(request: Request, project: Project, slug: str, values: dict[str, str],
                          revision: str, *, msg: str = "", error: str = "",
                          conflict: bool = False, status_code: int = 200) -> HTMLResponse:

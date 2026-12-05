@@ -187,6 +187,34 @@ def test_vingt_par_mois_verifie_le_quota_et_reste_enregistre(client_connecte, pl
     assert 'value="vingt_par_mois" selected' in client.get(f"/projects/{slug}/content").text
 
 
+def test_le_planning_est_accessible_depuis_contenu_et_ne_reserve_rien(client_connecte, plan, monkeypatch):
+    client, slug, pid = client_connecte
+    with m.DB.session() as db:
+        uid = str(db.get(m.Project, pid).owner_user_id)
+    monkeypatch.setenv("NOYARU_TEST_FEATURE_ACCOUNT_ID", uid)
+    result = _m._regler(client, slug, enabled=True, section="/blog", frequence="vingt_par_mois", consent=True)
+    assert result.status_code == 200
+    avant = _m._auto(pid)
+    assert f'href="/projects/{slug}/agent#calendrier-editorial"' in client.get(f"/projects/{slug}/content").text
+
+    planning = client.get(f"/projects/{slug}/agent")
+    assert planning.status_code == 200
+    assert planning.context["auto_schedule_active"]
+    dates = [slot["datetime"] for slot in planning.context["preparation_slots"]]
+    assert 18 <= len(dates) <= 22
+    assert dates == sorted(set(dates))
+    assert all(datetime.fromisoformat(d).hour == 9 for d in dates)
+    prochain = m._prochain_creneau(m._reglages_contenu_auto({"content_auto": avant}))
+    assert dates[0] == prochain.isoformat()
+    assert "Sa publication attend votre validation" in planning.text
+    assert _m._auto(pid) == avant
+
+    assert _m._regler(client, slug, enabled=False, section="/blog", frequence="vingt_par_mois").status_code == 200
+    planning = client.get(f"/projects/{slug}/agent")
+    assert not planning.context["preparation_slots"]
+    assert "Aucune rédaction automatique active." in planning.text
+
+
 # ── le balayage ───────────────────────────────────────────────────────────────────────────────
 
 def test_le_balayage_attend_son_creneau(projet, plan, github, modele) -> None:
