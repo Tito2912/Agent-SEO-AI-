@@ -1,4 +1,6 @@
 """Project-scoped, explicitly reviewed publication from a real stored Noyaru article."""
+import hashlib
+import hmac
 import json
 import re
 from contextlib import contextmanager
@@ -250,6 +252,78 @@ def test_page_results_use_real_scoped_periods_and_exclude_change_day(journey, mo
     assert journey["stranger"].get(f'/projects/{journey["slug"]}/agent/results').status_code == 404
     board = journey["client"].get(f'/projects/{journey["slug"]}/agent')
     assert not board.context["events"]  # A measurement is not an accepted CMS publication.
+
+
+def test_stripe_test_receipts_are_scoped_deduplicated_and_rendered_by_search_period(journey, monkeypatch):
+    endpoint = "/stripe/prosperfactory/test-events"
+    payment_link = "plink_PilotFixture"
+    secret = "whsec_synthetic_pilot_fixture"
+    page_url = "https://prosperfactory.com/fr/"
+    monkeypatch.delenv("STRIPE_PROSPERFACTORY_TEST_WEBHOOK_SECRET", raising=False)
+    assert journey["stranger"].post(endpoint, content=b"{}").status_code == 404
+    monkeypatch.setenv("STRIPE_PROSPERFACTORY_TEST_PROJECT_ID", journey["project_id"])
+    monkeypatch.setenv("STRIPE_PROSPERFACTORY_TEST_PAYMENT_LINK_ID", payment_link)
+    monkeypatch.setenv("STRIPE_PROSPERFACTORY_TEST_WEBHOOK_SECRET", secret)
+    with m.DB.session() as db:
+        db.get(Project, journey["project_id"]).base_url = "https://prosperfactory.com/"
+        db.commit()
+
+    def deliver(session_id, happened_at, *, event_type="checkout.session.completed",
+                signature_secret=secret, **session_fields):
+        session = {
+            "object": "checkout.session", "id": session_id, "livemode": False,
+            "mode": "payment", "status": "complete", "payment_status": "paid",
+            "payment_link": payment_link, "client_reference_id": "pf-ebook-fr",
+            "customer_details": {"email": "fictional@example.invalid"},
+            **session_fields,
+        }
+        event = {
+            "id": "evt_fixture", "object": "event", "type": event_type,
+            "livemode": session["livemode"], "created": int(happened_at.timestamp()),
+            "data": {"object": session},
+        }
+        payload = json.dumps(event).encode()
+        timestamp = int(datetime.now(timezone.utc).timestamp())
+        signature = hmac.new(signature_secret.encode(), f"{timestamp}.".encode() + payload, hashlib.sha256).hexdigest()
+        return journey["stranger"].post(endpoint, content=payload,
+                                       headers={"Stripe-Signature": f"t={timestamp},v1={signature}"})
+
+    before = datetime(2026, 11, 10, 7, tzinfo=timezone.utc)
+    after = datetime(2026, 11, 12, 12, tzinfo=timezone.utc)
+    end_in_pacific = datetime(2026, 11, 19, 7, 30, tzinfo=timezone.utc)
+    after_window = datetime(2026, 11, 19, 8, 15, tzinfo=timezone.utc)
+    assert deliver("cs_test_bad", before, signature_secret="whsec_other_fixture").status_code == 400
+    assert deliver("cs_test_actual_before", before).status_code == 200
+    assert deliver("cs_test_actual_before", before).status_code == 200
+    assert deliver("cs_test_actual_after", after, payment_status="unpaid").status_code == 200
+    assert deliver("cs_test_actual_after", after, event_type="checkout.session.async_payment_succeeded").status_code == 200
+    assert deliver("cs_test_actual_after", after, event_type="checkout.session.async_payment_succeeded").status_code == 200
+    assert deliver("cs_test_boundary", end_in_pacific).status_code == 200
+    assert deliver("cs_test_not_in_period", after_window).status_code == 200
+    assert deliver("cs_test_wrong_source", after, client_reference_id="elsewhere").status_code == 200
+    assert deliver("cs_test_wrong_link", after, payment_link="plink_OtherFixture").status_code == 200
+    assert deliver("cs_live_wrong_mode", after, livemode=True).status_code == 200
+
+    @contextmanager
+    def unavailable(**kwargs):
+        yield None, "", ""
+
+    monkeypatch.setattr(m, "_gsc_live_credentials", unavailable)
+    monkeypatch.setattr(agent_routes.agent_gsc, "_today_pacific", lambda: date(2026, 11, 24))
+    result = post(journey, "agent/results", page_url=page_url, change_date="2026-11-11", days="7")
+    assert result.status_code == 303
+    page = journey["client"].get(result.headers["location"])
+    assert page.status_code == 200
+    assert "Commandes Stripe confirmées en mode test" in page.text
+    assert list(page.context["stripe_test_totals"].values()) == [(1, 2)]
+    assert "fictional@example.invalid" not in page.text
+    assert journey["stranger"].get(result.headers["location"]).status_code == 404
+    with m.DB.session() as db:
+        rows = list(db.scalars(select(AgentPageEvent).where(AgentPageEvent.project_id == journey["project_id"],
+                                                             AgentPageEvent.kind == "stripe_test_purchase")))
+        assert len(rows) == 4
+        assert {row.data["day"] for row in rows} == {"2026-11-09", "2026-11-12", "2026-11-18", "2026-11-19"}
+        assert all(set(row.data) == {"day", "payment_link_key"} and "cs_test" not in row.event_key for row in rows)
 
 
 def conversion_form(**overrides):

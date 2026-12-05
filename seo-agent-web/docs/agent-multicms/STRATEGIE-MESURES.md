@@ -199,6 +199,34 @@ Les totaux viennent du rapport déclaré. Le rapprochement décrit l’évolutio
 observée sur les périodes choisies. L’effet d’une modification précise reste
 à établir. La saisie se fait sans connexion ni collecte automatique.
 
+### Pilote Stripe de ProsperFactory en mode test
+
+Sur un aperçu du site ProsperFactory, configurez
+`PROSPERFACTORY_STRIPE_TEST_PAYMENT_LINK` au moment de la compilation avec le
+Payment Link Stripe de test de l’ebook. Le lien affiché sur `/fr/` transmet
+la référence `pf-ebook-fr`.
+
+Sur l’environnement Noyaru de test, configurez les trois paramètres du pilote.
+
+- `STRIPE_PROSPERFACTORY_TEST_PROJECT_ID` désigne l’identifiant du projet
+  ProsperFactory dans cet environnement.
+- `STRIPE_PROSPERFACTORY_TEST_PAYMENT_LINK_ID` désigne l’identifiant `plink_…`
+  du Payment Link de test de l’ebook.
+- `STRIPE_PROSPERFACTORY_TEST_WEBHOOK_SECRET` contient le secret de signature
+  du webhook de test.
+
+Dans Stripe en mode test, l’endpoint HTTPS
+`/stripe/prosperfactory/test-events` reçoit les événements
+`checkout.session.completed` et `checkout.session.async_payment_succeeded`.
+Une commande est comptée une fois par session quand Stripe confirme le
+paiement et que le lien et la référence correspondent. Le secret du pilote
+est dédié à cet endpoint.
+
+Une mesure de `https://prosperfactory.com/fr/` affiche les commandes de test
+reçues pour les mêmes dates, en heure du Pacifique. Le stockage conserve le
+jour et des empreintes techniques pour le comptage et la déduplication.
+Les totaux de test restent dans leur propre bloc.
+
 ## Validation locale
 
 Tests dédiés : `test_agent_strategy.py`, `test_agent_results.py`. Ils couvrent

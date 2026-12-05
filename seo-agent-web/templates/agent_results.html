@@ -118,6 +118,22 @@
 {% elif result.reason == 'period_not_final' %}<p>{{ tr("La période après modification n’est pas encore disponible en entier.") }} {{ tr("Nouvelle mesure possible à partir du") }} {{ event.data.available_from }}.</p>
 {% else %}<p>{{ tr("Les données disponibles ne permettent pas une comparaison fiable. Vérifiez la connexion Search Console et la période choisie.") }}</p>{% endif %}
 <p class="muted small">{{ tr("Ces chiffres décrivent une évolution observée. Ils ne prouvent pas qu’une modification précise l’a causée et ne mesurent pas les demandes de clients ni le chiffre d’affaires.") }}</p>
+{% if event.id in stripe_test_totals %}
+<hr>
+<h3>{{ tr("Commandes Stripe confirmées en mode test") }}</h3>
+<p class="muted small">{{ tr("Ces totaux comptent les sessions de test reçues par Noyaru pour cette page.") }}</p>
+<div class="table-wrap">
+  <table class="table">
+    <thead><tr>
+      <th scope="col">{{ tr("Avant") }}<br>{{ event.data.before_start }} → {{ event.data.before_end }}</th>
+      <th scope="col">{{ tr("Après") }}<br>{{ event.data.after_start }} → {{ event.data.after_end }}</th>
+    </tr></thead>
+    <tbody><tr>
+      {% for count in stripe_test_totals[event.id] %}<td>{{ count }}</td>{% endfor %}
+    </tr></tbody>
+  </table>
+</div>
+{% endif %}
 {% if linked_conversions.get(event.id) %}
 <hr>
 <h3>{{ tr("Conversions saisies pour ces périodes") }}</h3>
