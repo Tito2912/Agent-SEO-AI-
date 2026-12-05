@@ -290,8 +290,6 @@
           </span>
         </label>
 
-        {# CADENCE : frequence, jour, heure, fuseau (decision du 28/09/2026 : d'une par mois a
-           deux par semaine, Paris par defaut). #}
         <div class="c-style-ligne">
           <label>
             {{ tr("Fréquence") }}
@@ -299,7 +297,7 @@
               {% for cle, libelle in frequences_auto %}<option value="{{ cle }}" {% if auto.frequence == cle %}selected{% endif %}>{{ tr(libelle) }}</option>{% endfor %}
             </select>
           </label>
-          <label>
+          <label id="c-auto-jour-wrap"{% if auto.frequence == 'vingt_par_mois' %} style="display:none"{% endif %}>
             {{ tr("Jour") }}
             <select id="c-auto-jour">
               {% for i, nom in jours_auto %}<option value="{{ i }}" {% if auto.jour == i %}selected{% endif %}>{{ tr(nom|capitalize) }}</option>{% endfor %}
@@ -318,9 +316,14 @@
             </select>
           </label>
         </div>
-        <span class="muted small" style="display:block;margin:-2px 0 6px;">
-          {{ tr("« Deux par semaine » : le jour choisi et trois jours plus tard. « Une par mois » : le jour choisi de la première semaine du mois.") }}
-        </span>
+        <div class="muted small" style="margin:-2px 0 6px;">
+          <span id="c-auto-jours-aide"{% if auto.frequence == 'vingt_par_mois' %} hidden{% endif %}>
+            {{ tr("« Deux par semaine » : le jour choisi et trois jours plus tard. « Une par mois » : le jour choisi de la première semaine du mois.") }}
+          </span>
+          <span id="c-auto-mois-aide"{% if auto.frequence != 'vingt_par_mois' %} hidden{% endif %}>
+            {{ tr("Les créneaux sont répartis sur le mois, à l’heure et dans le fuseau choisis. Les jours déjà passés ne sont pas rattrapés.") }}
+          </span>
+        </div>
 
         <div class="c-style-ligne">
           <label>
@@ -1338,6 +1341,12 @@
           && ['section', 'taille', 'ton', 'frequence', 'fuseau', 'publication'].every(function (key) { return typeof s[key] === 'string'; })
           && Number.isInteger(s.jour) && Number.isInteger(s.heure);
       }
+      function autoCadence() {
+        var repartie = valeur('c-auto-frequence') === 'vingt_par_mois';
+        document.getElementById('c-auto-jour-wrap').style.display = repartie ? 'none' : '';
+        document.getElementById('c-auto-jours-aide').hidden = repartie;
+        document.getElementById('c-auto-mois-aide').hidden = !repartie;
+      }
       function autoConfirmed(d, replaceChoices) {
         var s = d.settings;
         autoApproved = d.automatic_approved === true;
@@ -1353,6 +1362,7 @@
         if (replaceChoices) {
           autoBox.checked = s.enabled;
           ['section', 'taille', 'ton', 'frequence', 'jour', 'heure', 'fuseau'].forEach(function (key) { document.getElementById('c-auto-' + key).value = s[key]; });
+          autoCadence();
           document.querySelectorAll('input[name="c-auto-publication"]').forEach(function (radio) { radio.checked = radio.value === s.publication; });
           document.getElementById('c-auto-consent-wrap').hidden = false;
           autoLanguesChoisies = s.langues.slice();
@@ -1378,6 +1388,7 @@
         });
       });
       if (autoFields) {
+        document.getElementById('c-auto-frequence').addEventListener('change', autoCadence);
         autoFields.addEventListener('input', function () { autoDirty.hidden = false; });
         autoFields.addEventListener('change', function () { autoDirty.hidden = false; });
         autoSave.hidden = autoRefresh.hidden = false;

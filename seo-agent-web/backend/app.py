@@ -32,6 +32,7 @@ import csv
 
 logger = logging.getLogger("seo_agent")
 from collections import Counter, deque
+from calendar import monthrange
 from contextlib import asynccontextmanager, closing, contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
@@ -36951,17 +36952,19 @@ def api_content_article_zip(request: Request, slug: str, task_id: str) -> Respon
 
 # ── Le mode automatique : cadence, jour, heure, fuseau, publication (28/09/2026) ────────────
 #
-# Decisions du proprietaire : d'une page par mois a deux par semaine (au-dela, on approche du
-# « contenu produit en masse » que Google sanctionne, et le quota fond) ; un jour et une heure
+# Cadences editorialement bornees par le calendrier et le quota du compte ; un jour et une heure
 # dans le fuseau du client, Paris par defaut ; deux publications — VERIFICATION (la PR attend
 # que le client la valide, un e-mail le previent) et AUTOMATIQUE (fusionnee seule une fois la
 # CI de son depot verte).
+_CADENCE_VINGT_ARTICLES = "vingt_par_mois"
+_ARTICLES_PAR_MOIS = 20
 _FREQUENCES_AUTO: dict[str, tuple[str, int]] = {
-    # cle : (libelle, jours minimum entre deux pages)
+    # cle : (libelle, jours minimum entre deux pages pour les cadences à jour fixe)
     "mensuelle": ("Une page par mois", 27),
     "bimensuelle": ("Une page toutes les deux semaines", 13),
     "hebdomadaire": ("Une page par semaine", 6),
     "bihebdomadaire": ("Deux pages par semaine", 2),
+    _CADENCE_VINGT_ARTICLES: ("20 articles par mois", 0),
 }
 _JOURS_AUTO = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 _MOIS_AUTO = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
@@ -37036,7 +37039,26 @@ def _reglages_contenu_auto(reglages: Any) -> dict[str, Any]:
             "publication": publication if publication in _PUBLICATIONS_AUTO else "verification"}
 
 
-def _prochain_creneau(auto: dict[str, Any]) -> "datetime | None":
+def _creneau_mensuel_reparti(auto: dict[str, Any], fuseau: Any, maintenant: float) -> datetime | None:
+    """Répartit vingt dates dans le mois, sans rattraper les jours passés."""
+    dernier = float(auto["last_run"] or 0)
+    borne = max(dernier, float(auto["depuis"] or 0))
+    premier_jour = datetime.fromtimestamp(max(maintenant, borne), fuseau).date()
+    if dernier:
+        premier_jour = max(premier_jour, datetime.fromtimestamp(dernier, fuseau).date() + timedelta(days=1))
+    mois = premier_jour.replace(day=1)
+    mois_suivant = (mois + timedelta(days=32)).replace(day=1)
+    for debut in (mois, mois_suivant):
+        jours_du_mois = monthrange(debut.year, debut.month)[1]
+        for i in range(_ARTICLES_PAR_MOIS):
+            jour = debut + timedelta(days=i * jours_du_mois // _ARTICLES_PAR_MOIS)
+            creneau = datetime(jour.year, jour.month, jour.day, auto["heure"], tzinfo=fuseau)
+            if jour >= premier_jour and creneau.timestamp() > borne:
+                return creneau
+    return None
+
+
+def _prochain_creneau(auto: dict[str, Any], *, maintenant: float | None = None) -> "datetime | None":
     """Le prochain creneau ou une page est due : strictement apres la derniere page ET le reglage,
     au moins l'intervalle de la frequence apres la derniere page, le bon jour, a l'heure dite,
     dans le fuseau du client. Un creneau PASSE veut dire « due au prochain passage ».
@@ -37046,6 +37068,8 @@ def _prochain_creneau(auto: dict[str, Any]) -> "datetime | None":
     """
     fuseau = _fuseau_auto(auto["fuseau"])
     frequence = auto["frequence"]
+    if frequence == _CADENCE_VINGT_ARTICLES:
+        return _creneau_mensuel_reparti(auto, fuseau, time.time() if maintenant is None else maintenant)
     ecart = _FREQUENCES_AUTO[frequence][1]
     borne = max(float(auto["last_run"] or 0), float(auto["depuis"] or 0))
     mini = float(auto["last_run"]) + ecart * 86400 if auto["last_run"] else 0.0
@@ -37884,7 +37908,7 @@ def _balayer_contenu_auto(*, limit: int = _CONTENU_AUTO_MAX_PROJETS) -> dict[str
     de NUIRE au client qu'elle pretend servir.
 
         * il faut l'avoir demande, projet par projet, et nommer la section ;
-        * deux pages par semaine au plus (`_FREQUENCES_AUTO`), sous le plafond mensuel du forfait ;
+        * une page par créneau (`_FREQUENCES_AUTO`), sous le plafond mensuel du forfait ;
         * uniquement des sujets qu'un concurrent traite et que le site ne couvre PAS — ecrire
           une seconde page sur un sujet deja traite serait se cannibaliser soi-meme ;
         * un sujet deja propose ne revient jamais, meme si sa pull request a ete fermee ;
@@ -37894,7 +37918,7 @@ def _balayer_contenu_auto(*, limit: int = _CONTENU_AUTO_MAX_PROJETS) -> dict[str
     LA DATE EST POSEE AVANT L'ESSAI, PAS APRES, et c'est deliberе. Un projet dont le placement
     est refuse — pas de page soeur, section inconnue — serait sinon reessaye a chaque passage :
     le cout d'un refus est petit, mais il se paierait a chaque tour et pour toujours. Poser la
-    date d'abord garantit AU PLUS un essai par semaine, meme si l'essai leve.
+    date d'abord garantit au plus un essai par créneau, même si l'essai lève.
 
     Ce qui n'est PAS ici : la porte de plan et de quota vit dans `_article_gate`, appelee plus
     bas comme le fait la route manuelle. Un projet hors forfait est saute sans poser de date —
@@ -37932,7 +37956,7 @@ def _balayer_contenu_auto_sous_verrou(*, limit: int) -> dict[str, int]:
         auto = _reglages_contenu_auto(cand["settings"])
         if not auto["enabled"]:
             continue
-        creneau = _prochain_creneau(auto)
+        creneau = _prochain_creneau(auto, maintenant=maintenant)
         if creneau is None or creneau.timestamp() > maintenant:
             continue
         vus += 1
@@ -38208,6 +38232,17 @@ def api_content_auto_settings(request: Request, slug: str, body: _ContentAutoBod
         with _automation_settings_transaction(proj.id) as (db, p):
             reglages = dict(p.settings or {})
             avant = _reglages_contenu_auto(reglages)
+            langues = [str(x).strip().lower() for x in body.langues][:10]
+            if body.enabled and body.frequence == _CADENCE_VINGT_ARTICLES:
+                plafond = billing.plan_limits(db, user_id=str(p.owner_user_id)).get("ai_articles_month")
+                requis = _ARTICLES_PAR_MOIS * _versions_demandees(section + "/x", langues)
+                if isinstance(plafond, int) and 0 < plafond < requis:
+                    erreur = i18n.tr_current(
+                        "Cette cadence demande {requis} articles par mois avec les langues choisies. "
+                        "Le plafond de votre compte est de {plafond} articles par mois.",
+                        requis=requis, plafond=plafond,
+                    )
+                    return JSONResponse({"ok": False, "error": erreur, "billing_url": "/billing"}, status_code=402)
             devient_auto = bool(body.enabled) and body.publication == "auto"
             etait_auto = bool(avant["enabled"]) and avant["publication"] == "auto"
             target_changed = section != avant["section"]
@@ -38226,7 +38261,7 @@ def api_content_auto_settings(request: Request, slug: str, body: _ContentAutoBod
                 # l'enregistrement.
                 "depuis": time.time(),
                 "taille": style["taille"], "ton": style["ton"],
-                "langues": [str(x).strip().lower() for x in body.langues][:10],
+                "langues": langues,
                 "frequence": body.frequence, "jour": int(body.jour), "heure": int(body.heure),
                 "fuseau": body.fuseau, "publication": body.publication,
             }

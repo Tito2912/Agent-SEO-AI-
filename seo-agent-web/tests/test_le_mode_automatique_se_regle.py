@@ -1,10 +1,9 @@
 # -*- coding: utf-8 -*-
 """Le mode automatique se RÈGLE : cadence, jour, heure, fuseau, taille, ton, langues, publication.
 
-Décisions du propriétaire, 28/09/2026 :
+Détail des réglages :
 
-* d'une page par mois à deux par semaine — au-delà, on approche du « contenu produit en masse »
-  que Google sanctionne ;
+* cadences à jour fixe et option de vingt créneaux répartis sur le mois ;
 * un jour et une heure dans le fuseau du client, Paris par défaut ;
 * deux publications : AVEC VÉRIFICATION (la pull request attend ; un e-mail mène à une page de
   Noyaru qui porte le bouton « Valider ») et AUTOMATIQUE (fusionnée seule une fois la CI du
@@ -71,6 +70,31 @@ def test_toutes_les_deux_semaines() -> None:
 def test_une_par_mois_le_jour_choisi_de_la_PREMIERE_semaine() -> None:
     assert _creneau(frequence="mensuelle", jour=3, heure=8,
                     last_run=_ts(2026, 10, 1, 8, 1)) == "Thu 2026-11-05 08:00"
+
+
+@pytest.mark.parametrize(("annee", "mois"), [(2026, 2), (2028, 2), (2026, 3), (2026, 4)])
+def test_vingt_creneaux_distincts_par_mois_calendaire(annee, mois) -> None:
+    debut = _ts(annee, mois, 1)
+    auto = _reglage(frequence="vingt_par_mois", jour=3, heure=9, depuis=debut)
+    dates = []
+    for _ in range(20):
+        creneau = m._prochain_creneau(auto, maintenant=debut)
+        assert creneau is not None and creneau.month == mois and creneau.hour == 9
+        dates.append(creneau.date())
+        auto["last_run"] = creneau.timestamp() + 60
+    assert len(set(dates)) == 20
+    suivant = m._prochain_creneau(auto, maintenant=debut)
+    assert suivant is not None and suivant.month == mois + 1 and suivant.day == 1
+
+
+def test_vingt_par_mois_ne_rattrape_pas_les_jours_passes() -> None:
+    auto = _reglage(frequence="vingt_par_mois", depuis=_ts(2026, 11, 1))
+    aujourdhui = _ts(2026, 12, 14, 8)
+    creneau = m._prochain_creneau(auto, maintenant=aujourdhui)
+    assert creneau is not None and creneau.timestamp() == _ts(2026, 12, 14, 9)
+    auto["last_run"] = _ts(2026, 12, 14, 8, 30)
+    suivant = m._prochain_creneau(auto, maintenant=aujourdhui)
+    assert suivant is not None and suivant.day > 14
 
 
 def test_un_reglage_fait_APRES_le_creneau_du_jour_attend_le_suivant() -> None:
@@ -142,6 +166,25 @@ def test_tous_les_reglages_se_gardent_et_se_relisent(client_connecte, plan) -> N
     for attendu in ('value="bihebdomadaire" selected', 'value="3" selected',
                     'value="America/Toronto" selected', 'value="auto" checked', "Prochaine page :"):
         assert attendu in page, attendu
+
+
+def test_vingt_par_mois_verifie_le_quota_et_reste_enregistre(client_connecte, plan, monkeypatch) -> None:
+    client, slug, pid = client_connecte
+    avant = _m._auto(pid)
+    demande = {"enabled": True, "section": "/blog", "frequence": "vingt_par_mois", "consent": True}
+    refus = _m._regler(client, slug, **demande)
+    assert refus.status_code == 402 and "20 articles" in refus.json()["error"]
+    assert _m._auto(pid) == avant
+
+    with m.DB.session() as db:
+        uid = str(db.get(m.Project, pid).owner_user_id)
+    monkeypatch.setenv("NOYARU_TEST_FEATURE_ACCOUNT_ID", uid)
+    r = _m._regler(client, slug, **demande)
+    assert r.status_code == 200 and r.json()["prochain"], r.text
+    state = client.get(f"/api/projects/{slug}/content/auto").json()
+    assert state["settings"]["frequence"] == "vingt_par_mois"
+    assert state["settings"]["publication"] == "verification"
+    assert 'value="vingt_par_mois" selected' in client.get(f"/projects/{slug}/content").text
 
 
 # ── le balayage ───────────────────────────────────────────────────────────────────────────────
