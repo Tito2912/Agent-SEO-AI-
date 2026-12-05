@@ -16,6 +16,8 @@ from . import billing
 from .cms_publication import digest
 from .models import AgentPageEvent
 
+WEBHOOK_PATH = "/stripe/prosperfactory/test-events"
+
 _SOURCE_REFERENCE = "pf-ebook-fr"
 _EVENT_KIND = "stripe_test_purchase"
 _PAID_EVENT_TYPES = {"checkout.session.completed", "checkout.session.async_payment_succeeded"}

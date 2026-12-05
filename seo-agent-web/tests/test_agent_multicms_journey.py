@@ -254,16 +254,31 @@ def test_page_results_use_real_scoped_periods_and_exclude_change_day(journey, mo
     assert not board.context["events"]  # A measurement is not an accepted CMS publication.
 
 
-def test_stripe_test_receipts_are_scoped_deduplicated_and_rendered_by_search_period(journey, monkeypatch):
+@pytest.mark.parametrize("beta_basic_auth", [False, True], ids=["normal", "preproduction"])
+def test_stripe_test_receipts_are_scoped_deduplicated_and_rendered_by_search_period(
+    journey, monkeypatch, beta_basic_auth,
+):
     endpoint = "/stripe/prosperfactory/test-events"
     payment_link = "plink_PilotFixture"
     secret = "whsec_synthetic_pilot_fixture"
     page_url = "https://prosperfactory.com/fr/"
+    preproduction_credentials = ("preproduction", "fixture-password")
+    if beta_basic_auth:
+        monkeypatch.setenv("BETA_BASIC_AUTH_USER", preproduction_credentials[0])
+        monkeypatch.setenv("BETA_BASIC_AUTH_PASS", preproduction_credentials[1])
+        journey["client"].auth = preproduction_credentials
+    else:
+        monkeypatch.delenv("BETA_BASIC_AUTH_USER", raising=False)
+        monkeypatch.delenv("BETA_BASIC_AUTH_PASS", raising=False)
     monkeypatch.delenv("STRIPE_PROSPERFACTORY_TEST_WEBHOOK_SECRET", raising=False)
-    assert journey["stranger"].post(endpoint, content=b"{}").status_code == 404
+    inactive_status = 401 if beta_basic_auth else 404
+    assert journey["stranger"].post(endpoint, content=b"{}").status_code == inactive_status
     monkeypatch.setenv("STRIPE_PROSPERFACTORY_TEST_PROJECT_ID", journey["project_id"])
     monkeypatch.setenv("STRIPE_PROSPERFACTORY_TEST_PAYMENT_LINK_ID", payment_link)
     monkeypatch.setenv("STRIPE_PROSPERFACTORY_TEST_WEBHOOK_SECRET", secret)
+    if beta_basic_auth:
+        assert journey["stranger"].get(endpoint).status_code == 401
+    assert journey["stranger"].post(endpoint, content=b"{}").status_code == 400
     with m.DB.session() as db:
         db.get(Project, journey["project_id"]).base_url = "https://prosperfactory.com/"
         db.commit()
@@ -317,7 +332,11 @@ def test_stripe_test_receipts_are_scoped_deduplicated_and_rendered_by_search_per
     assert "Commandes Stripe confirmées en mode test" in page.text
     assert list(page.context["stripe_test_totals"].values()) == [(1, 2)]
     assert "fictional@example.invalid" not in page.text
-    assert journey["stranger"].get(result.headers["location"]).status_code == 404
+    if beta_basic_auth:
+        assert journey["stranger"].get(result.headers["location"]).status_code == 401
+    assert journey["stranger"].get(
+        result.headers["location"], auth=preproduction_credentials if beta_basic_auth else None,
+    ).status_code == 404
     with m.DB.session() as db:
         rows = list(db.scalars(select(AgentPageEvent).where(AgentPageEvent.project_id == journey["project_id"],
                                                              AgentPageEvent.kind == "stripe_test_purchase")))

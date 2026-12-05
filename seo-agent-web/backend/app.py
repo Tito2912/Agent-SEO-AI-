@@ -130,6 +130,7 @@ try:
     from . import automation_mandates
     from . import cms_publication
     from . import editorial_review, editorial_facts
+    from . import stripe_prosperfactory
 except ImportError:
     # When running from inside this folder (`uvicorn app:app`) or with `--app-dir seo-agent-web/backend`.
     import billing  # type: ignore
@@ -162,7 +163,7 @@ except ImportError:
     import export_compte  # type: ignore
     import dpa  # type: ignore
     import cms_consent  # type: ignore
-    from backend import automation_mandates, cms_publication
+    from backend import automation_mandates, cms_publication, stripe_prosperfactory
     import editorial_review
     import editorial_facts
 
@@ -276,7 +277,7 @@ _CSRF_SAFE_METHODS = {"GET", "HEAD", "OPTIONS", "TRACE"}
 # blanche du middleware de session est redirige vers la connexion, et un chemin ouvert sans
 # exemption CSRF repond 403. Dans les deux cas l'ordonnanceur echoue en silence. Un test
 # compare les deux listes pour chaque route /cron.
-_CSRF_EXEMPT_PATHS = {"/healthz", "/stripe/webhook", "/stripe/prosperfactory/test-events", "/cron/check-backlinks", "/cron/autopilot", "/cron/seo-watch", "/cron/own-seo-writing", "/cron/autocorrection-previews", "/cron/correction-publications",
+_CSRF_EXEMPT_PATHS = {"/healthz", "/stripe/webhook", stripe_prosperfactory.WEBHOOK_PATH, "/cron/check-backlinks", "/cron/autopilot", "/cron/seo-watch", "/cron/own-seo-writing", "/cron/autocorrection-previews", "/cron/correction-publications",
                       "/cron/auto-search-backlinks", "/cron/auto-post-backlinks",
                       "/cron/refresh-competitors", "/cron/verify-pull-requests",
                       "/cron/auto-content", "/cron/sauvegarde-verifiee"}
@@ -10957,6 +10958,10 @@ async def beta_basic_auth_middleware(request: Request, call_next):  # type: igno
         return await call_next(request)
 
     path = request.url.path
+    if (path == stripe_prosperfactory.WEBHOOK_PATH and request.method == "POST"
+            and stripe_prosperfactory.configuration() is not None):
+        return await call_next(request)
+
     if path.startswith("/static/") or path in {
         "/healthz",
         "/favicon.ico",
@@ -12335,7 +12340,7 @@ async def session_auth_middleware(request: Request, call_next):  # type: ignore[
         "/auth/verify",
         "/auth/verify/resend",
         "/stripe/webhook",
-        "/stripe/prosperfactory/test-events",
+        stripe_prosperfactory.WEBHOOK_PATH,
         "/cron/check-backlinks",
         "/cron/autopilot",
         "/cron/seo-watch",
