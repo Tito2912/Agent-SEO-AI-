@@ -76,3 +76,37 @@ def test_temoin_un_client_en_Free_voit_toujours_la_porte() -> None:
     client.cookies.set(auth.SESSION_COOKIE_NAME, auth.make_session_token(user_id=uid, secret=os.environ["SEO_AGENT_SECRET_KEY"]))
     page = client.get("/projects/%s/backlinks/opportunities" % slug).text
     assert "Fonctionnalité réservée aux plans Solo" in page
+
+
+
+def test_access_recette_limite_au_compte_et_aux_fonctionnalites(monkeypatch) -> None:
+    uid, slug = _compte(admin=False)
+    other_uid, other_slug = _compte(admin=False)
+    monkeypatch.setenv("NOYARU_TEST_FEATURE_ACCOUNT_ID", uid)
+    monkeypatch.delenv("SYSTEM_SETTINGS_OWNER_EMAIL", raising=False)
+    monkeypatch.delenv("BOOTSTRAP_ADMIN_EMAIL", raising=False)
+
+    with m.DB.session() as db:
+        user = db.get(User, uid)
+        assert not user.is_admin
+        assert not m._user_can_access_system_settings(user)
+        assert billing.effective_plan_key(db, user_id=uid) == "free"
+        assert m._opp_has_access(db, user_id=uid)
+        assert m._competitor_has_access(db, user_id=uid)
+        assert not m._opp_has_access(db, user_id=other_uid)
+        assert not m._competitor_has_access(db, user_id=other_uid)
+        for metric in ("ai_corrections_month", "ai_articles_month", "backlink_searches_month"):
+            assert billing.remaining_quota(db, user_id=uid, metric=metric) is None
+        assert billing.remaining_quota(db, user_id=other_uid, metric="ai_corrections_month") == 2
+
+    client = TestClient(m.app)
+    client.cookies.set(auth.SESSION_COOKIE_NAME, auth.make_session_token(
+        user_id=uid, secret=os.environ["SEO_AGENT_SECRET_KEY"],
+    ))
+    assert client.get(f"/projects/{slug}/backlinks/opportunities").status_code == 200
+    assert client.get(f"/projects/{other_slug}/backlinks/opportunities").status_code == 404
+
+    monkeypatch.delenv("NOYARU_TEST_FEATURE_ACCOUNT_ID")
+    with m.DB.session() as db:
+        assert not m._opp_has_access(db, user_id=uid)
+        assert billing.remaining_quota(db, user_id=uid, metric="ai_corrections_month") == 2

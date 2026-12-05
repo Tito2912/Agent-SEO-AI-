@@ -3921,7 +3921,7 @@ def _plan_correction_cfg(user: Any, *, compte: str = "") -> dict[str, Any]:
     plan = "free"
     try:
         with DB.session() as _db:
-            plan = billing.effective_plan_key(
+            plan = billing.feature_plan_key(
                 _db, user_id=(compte or "").strip() or str(getattr(user, "id", "") or ""))
     except Exception:
         plan = "free"
@@ -4277,7 +4277,7 @@ def _article_gate(user: Any, *, slug: str = "", n: int = 1) -> tuple[bool, str]:
         return True, ""
     try:
         with DB.session() as _db:
-            if billing.plan_rank(billing.effective_plan_key(_db, user_id=payeur)) < billing.plan_rank("pro"):
+            if billing.plan_rank(billing.feature_plan_key(_db, user_id=payeur)) < billing.plan_rank("pro"):
                 return False, ("La redaction de contenu est incluse a partir du plan Pro. "
                                "Va sur Abonnement pour changer de forfait.")
             restant = billing.remaining_quota(_db, user_id=payeur, metric="ai_articles_month")
@@ -15169,6 +15169,7 @@ def billing_page(
                     db.rollback()
                 except Exception:
                     pass
+        feature_plan_key = billing.feature_plan_key(db, user_id=str(user.id))
         limits = billing.plan_limits(db, user_id=str(user.id))
         sub = billing.subscription_for_user(db, user_id=str(user.id))
         sub_active = bool(sub and str(getattr(sub, "status", "") or "").strip().lower() in billing.ACTIVE_SUB_STATUSES)
@@ -15226,7 +15227,7 @@ def billing_page(
             "comparatif": _comparatif_du_compte(plan_key),
             "pending_change": pending_change,
             "quota_period": quota_period,
-            "quota_rows": plan_usage.rows(plan_key=plan_key, catalog=catalog, limits=limits, usage=monthly_usage,
+            "quota_rows": plan_usage.rows(plan_key=feature_plan_key, catalog=catalog, limits=limits, usage=monthly_usage,
                                           is_admin=bool(getattr(user, "is_admin", False))),
             "limits": limits,
             "limits_labels": {
@@ -19722,7 +19723,7 @@ def crawl_project(
             # it would hold a slot for hours, die, and teach the user nothing except to retry.
             # Clamp the request up front so the crawl that starts is one that can end.
             plan_crawl = billing.crawl_config_for_plan(
-                billing.effective_plan_key(db, user_id=payeur)
+                billing.feature_plan_key(db, user_id=payeur)
             )
             plan_max_pages = int(plan_crawl.get("max_pages_per_crawl") or 0)
             if plan_max_pages > 0 and planned_pages > plan_max_pages:
@@ -20109,7 +20110,7 @@ def project_overview(
     plan_key = "free"
     if user and not is_admin:
         with DB.session() as db:
-            plan_key = billing.effective_plan_key(db, user_id=_compte_payeur(str(getattr(user, "id", "")), slug))
+            plan_key = billing.feature_plan_key(db, user_id=_compte_payeur(str(getattr(user, "id", "")), slug))
 
     fix_pack_unlocked = is_admin or _fix_pack_ouvert(plan_key)
 
@@ -20239,7 +20240,7 @@ def project_crawl_settings(
     else:
         with DB.session() as db:
             plan_crawl = billing.crawl_config_for_plan(
-                billing.effective_plan_key(db, user_id=_compte_payeur(str(getattr(user, "id", "")), slug))
+                billing.feature_plan_key(db, user_id=_compte_payeur(str(getattr(user, "id", "")), slug))
             )
     # The analysis form retains its existing owner-only write rule, unlike job visibility.
     can_edit_analysis = str(proj.owner_user_id) == str(user.id)
@@ -33206,7 +33207,7 @@ def project_corrections(request: Request, slug: str, task_id: str = "") -> HTMLR
     plan_key = "free"
     if user and not is_admin:
         with DB.session() as db:
-            plan_key = billing.effective_plan_key(db, user_id=_compte_payeur(str(user.id), slug))
+            plan_key = billing.feature_plan_key(db, user_id=_compte_payeur(str(user.id), slug))
     fix_pack_unlocked = is_admin or _fix_pack_ouvert(plan_key)
 
     resp = templates.TemplateResponse(
@@ -33323,7 +33324,7 @@ def export_project_fix_pack_zip(request: Request, slug: str, crawl: str | None =
     plan_key = "free"
     if user and not is_admin:
         with DB.session() as db:
-            plan_key = billing.effective_plan_key(db, user_id=_compte_payeur(str(getattr(user, "id", "")), slug))
+            plan_key = billing.feature_plan_key(db, user_id=_compte_payeur(str(getattr(user, "id", "")), slug))
 
     fix_pack_unlocked = is_admin or _fix_pack_ouvert(plan_key)
     if not fix_pack_unlocked:
@@ -36391,7 +36392,7 @@ def _illustrations_permises(user: Any, slug: str) -> int:
     try:
         with DB.session() as db:
             return min(visuels.MAX_VISUELS_IA, billing.illustrations_par_article(
-                billing.effective_plan_key(db, user_id=payeur)))
+                billing.feature_plan_key(db, user_id=payeur)))
     except Exception:
         return 0
 
@@ -37148,7 +37149,7 @@ def project_content(request: Request, slug: str) -> HTMLResponse:
     acces, restant, plan_key = est_admin, None, ""
     try:
         with DB.session() as db:
-            plan_key = billing.effective_plan_key(db, user_id=payeur)
+            plan_key = billing.feature_plan_key(db, user_id=payeur)
             if not est_admin:
                 acces = billing.plan_rank(plan_key) >= billing.plan_rank("pro")
             if acces:
@@ -37281,7 +37282,7 @@ def _competitor_has_access(db, *, user_id: str) -> bool:
     """
     if _compte_admin(db, user_id):
         return True
-    plan_key = billing.effective_plan_key(db, user_id=str(user_id))
+    plan_key = billing.feature_plan_key(db, user_id=str(user_id))
     return billing.plan_rank(plan_key) >= billing.plan_rank("pro")
 
 
@@ -39128,7 +39129,7 @@ def _compte_admin(db_session, user_id: str) -> bool:
 def _opp_has_access(db_session, *, user_id: str) -> bool:
     if _compte_admin(db_session, user_id):
         return True
-    plan_key = billing.effective_plan_key(db_session, user_id=user_id)
+    plan_key = billing.feature_plan_key(db_session, user_id=user_id)
     return billing.plan_rank(plan_key) >= billing.plan_rank("solo")
 
 
@@ -39151,7 +39152,7 @@ def project_backlinks_opportunities(
     payeur = _compte_payeur(str(user.id), slug)
     with DB.session() as db:
         has_access = _opp_has_access(db, user_id=payeur)
-        plan_key = billing.effective_plan_key(db, user_id=payeur)
+        plan_key = billing.feature_plan_key(db, user_id=payeur)
         search_remaining = billing.remaining_quota(db, user_id=payeur, metric="backlink_searches_month")
         reply_remaining = billing.remaining_quota(db, user_id=payeur, metric="backlink_replies_month")
 
