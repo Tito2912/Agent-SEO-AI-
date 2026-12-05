@@ -5,6 +5,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
@@ -15,7 +16,6 @@ from . import billing
 from .cms_publication import digest
 from .models import AgentPageEvent
 
-_PAGE_URL = "https://prosperfactory.com/fr/"
 _SOURCE_REFERENCE = "pf-ebook-fr"
 _EVENT_KIND = "stripe_test_purchase"
 _PAID_EVENT_TYPES = {"checkout.session.completed", "checkout.session.async_payment_succeeded"}
@@ -28,9 +28,15 @@ class Pilot:
     payment_link_id: str
     webhook_secret: str = field(repr=False)
 
-    def matches(self, project) -> bool:
-        return bool(project and project.id == self.project_id
-                    and project.base_url.rstrip("/") == "https://prosperfactory.com")
+    def page_for(self, project) -> str | None:
+        if project is None or project.id != self.project_id:
+            return None
+        origin = urlsplit(project.base_url)
+        if (origin.scheme, origin.netloc, origin.path.rstrip("/"), origin.query, origin.fragment) != (
+            "https", "prosperfactory.com", "", "", "",
+        ):
+            return None
+        return origin._replace(path="/fr/").geturl()
 
     @property
     def link_key(self) -> str:
@@ -77,12 +83,12 @@ def paid_session(event: dict, pilot: Pilot) -> tuple[str, datetime] | None:
     return session_id, paid_at
 
 
-def record_payment(db, pilot: Pilot, session_id: str, paid_at: datetime) -> None:
+def record_payment(db, pilot: Pilot, page_url: str, session_id: str, paid_at: datetime) -> None:
     paid_day = paid_at.astimezone(ZoneInfo("America/Los_Angeles")).date().isoformat()
     insert = postgres_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
     statement = insert(AgentPageEvent).values(
         project_id=pilot.project_id, event_key="stripe-test:" + digest(session_id),
-        page_url=_PAGE_URL, kind=_EVENT_KIND, created_at=paid_at,
+        page_url=page_url, kind=_EVENT_KIND, created_at=paid_at,
         data={"day": paid_day, "payment_link_key": pilot.link_key},
     )
     db.execute(statement.on_conflict_do_nothing(index_elements=["project_id", "event_key"]))
@@ -90,11 +96,12 @@ def record_payment(db, pilot: Pilot, session_id: str, paid_at: datetime) -> None
 
 def totals_by_measurement(db, project, search_events) -> dict:
     pilot = configuration()
-    if pilot is None or not pilot.matches(project):
+    page_url = pilot.page_for(project) if pilot else None
+    if not page_url:
         return {}
     measured = {
         event.id: tuple(event.data.get(field) for field in _PERIOD_FIELDS)
-        for event in search_events if event.page_url == _PAGE_URL
+        for event in search_events if event.page_url == page_url
     }
     measured = {
         event_id: dates for event_id, dates in measured.items()
@@ -106,7 +113,7 @@ def totals_by_measurement(db, project, search_events) -> dict:
     daily = db.execute(select(day, func.count()).where(
         AgentPageEvent.project_id == project.id,
         AgentPageEvent.kind == _EVENT_KIND,
-        AgentPageEvent.page_url == _PAGE_URL,
+        AgentPageEvent.page_url == page_url,
         AgentPageEvent.data["payment_link_key"].as_string() == pilot.link_key,
     ).group_by(day)).all()
     return {

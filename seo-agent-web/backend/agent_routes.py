@@ -163,9 +163,10 @@ async def stripe_prosperfactory_test_event(request: Request):
     paid = stripe_prosperfactory.paid_session(event, pilot)
     if paid:
         with m.DB.session() as db:
-            if not pilot.matches(db.get(Project, pilot.project_id)):
+            page_url = pilot.page_for(db.get(Project, pilot.project_id))
+            if not page_url:
                 raise HTTPException(503, "stripe_pilot_project_unavailable")
-            stripe_prosperfactory.record_payment(db, pilot, *paid)
+            stripe_prosperfactory.record_payment(db, pilot, page_url, *paid)
             db.commit()
     return {"ok": True}
 
